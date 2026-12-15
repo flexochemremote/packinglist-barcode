@@ -649,6 +649,12 @@
                         <div id="todayPlant" class="col-span-3 text-[11px] text-gray-500 -mt-1"></div>
                     </div>
 
+                    <div id="prodFixedWrap" class="mb-3 border-2 border-gray-300 rounded-lg p-2 bg-gray-50">
+                        <label class="block text-xs font-bold text-gray-600 mb-1">Aaj kis product ka production? <span class="font-normal">(ek baar chunein, har scan par wahi lagega)</span></label>
+                        <select id="prodFixedJob" class="w-full border p-2 rounded font-bold bg-white" onchange="onProdFixedChange()"></select>
+                        <div id="prodFixedNote" class="text-[11px] text-gray-500 mt-1"></div>
+                    </div>
+
                     <div class="flex gap-2">
                         <input type="text" id="prodCode" autocomplete="off" class="flex-1 min-w-0 border-2 border-orange-300 p-3 rounded-lg font-mono font-black text-lg uppercase" placeholder="Scan / number type karein" onkeydown="if(event.key==='Enter'){event.preventDefault();prodLookup(this.value);}">
                         <button onclick="prodLookup(document.getElementById('prodCode').value)" class="bg-gray-800 text-white px-4 rounded-lg font-bold">Go</button>
@@ -1241,10 +1247,17 @@
                 renderRecent();
                 setTimeout(function () { if (gid('prodCard').classList.contains('hidden')) gid('prodCode').focus(); }, 50);
             }
-            if (tabId === 'stock') renderStock();
+            if (tabId === 'stock') {
+                renderStock();
+                /* Stock kholte hi server se taaza data (dusre phone ki entry bhi aa jaye) */
+                if (navigator.onLine && Date.now() - (window.lastStockSync || 0) > 8000) {
+                    window.lastStockSync = Date.now();
+                    Promise.resolve(processQueue()).then(function () { return fetchDataFromCloud(true); }).then(function () { if (isVisible('view-stock')) renderStock(); });
+                }
+            }
             if (tabId === 'dispatch') renderDispatch();
             if (tabId === 'transfer') renderTransfer();
-            if (tabId === 'production') renderTodayStrip();
+            if (tabId === 'production') { fillProdFixed(); renderTodayStrip(); }
             renderDispResume();
         }
 
@@ -2734,6 +2747,7 @@
         }
         function refreshBarcodeViews() {
             loadDashboardData();
+            fillProdFixed();
             renderTodayStrip();
             renderDispResume();
             if (isVisible('view-labels')) renderJobs();
@@ -3065,11 +3079,14 @@
 
             /* Khali (blank) sticker: product chunna padega. Galat roll ka sticker: "Product badlein" se sahi product */
             var overridden = !labelJob.blank && existing && existing.jobId && String(existing.jobId) !== String(labelJob.id);
-            prodCurrent.pickMode = labelJob.blank || overridden;
+            var fixedId = existing ? '' : fixedJobFor(labelJob);
+            var fixedSel = gid('prodFixedJob') ? jobMap[String(gid('prodFixedJob').value)] : null;
+            var fixedWarn = (!existing && fixedSel && fixedSel.plant !== labelJob.plant) ? ('⚠ Chuna hua product (' + fixedSel.customerName + ' | ' + fixedSel.productSize + ') ' + fixedSel.plant + ' plant ka hai, par ye sticker ' + labelJob.plant + ' plant ka hai. Neeche product check karke chunein.') : '';
+            prodCurrent.pickMode = labelJob.blank || overridden || !!fixedId || !!fixedWarn;
             if (labelJob.blank && !productJobsFor(existing ? existing.plant : labelJob.plant).length) return fail('❌ Khali sticker hai, par is plant ka koi product sticker job nahi mila.');
-            gid('prodChangeLink').classList.toggle('hidden', labelJob.blank || overridden);
+            gid('prodChangeLink').classList.toggle('hidden', labelJob.blank || overridden || !!fixedId);
             if (prodCurrent.pickMode) {
-                var pre = existing ? existing.jobId : lsGet(LS.prefs, {}).lastJob;
+                var pre = existing ? existing.jobId : (fixedId || lsGet(LS.prefs, {}).lastJob);
                 fillProdPicker(labelJob, pre);
             } else {
                 gid('prodJobPickWrap').classList.add('hidden');
@@ -3085,6 +3102,7 @@
             gid('prodCard').classList.remove('hidden');
             if (mode === 'update') prodMsg('info', '✔ Bag ' + fmtSerial(n) + ' PEHLE SE SAVED hai (' + num(existing.gross).toFixed(3) + ' kg, ' + existing.pcs + ' pcs). Kuch karna nahi hai, agla bag scan karein. Sirf weight/pcs galat ho to badal kar "Correction Save" dabayein.');
             else if (openQty) prodMsg('info', 'Open-Qty sticker: bag me jitne pcs hain wo daalein (sticker par pen se likhe pcs).');
+            else if (fixedWarn) prodMsg('error', fixedWarn);
             else gid('prodMsg').classList.add('hidden');
             beep(true);
             setTimeout(function () { var el = gid('prodWt'); el.focus(); el.select(); }, 50);
@@ -3096,6 +3114,37 @@
             ev.preventDefault();
             if (!gid('prodPcs').value) gid('prodPcs').focus();
             else prodSave();
+        }
+
+        /* Production screen ka "aaj ka product" selector: chun liya to har naye bag par wahi product lagta hai */
+        function fillProdFixed() {
+            var sel = gid('prodFixedJob'); if (!sel) return;
+            var gp = gid('globalPlantFilter').value, saved = lsGet(LS.prefs, {}).fixedJob || '';
+            var jobs = bcJobs.filter(function (j) { return !j.blank && !j.parentJobId && (gp === 'All' || j.plant === gp); }).slice().reverse().slice(0, 80);
+            if (saved && jobMap[String(saved)] && !jobs.some(function (j) { return String(j.id) === String(saved); })) jobs.unshift(jobMap[String(saved)]);
+            sel.innerHTML = '<option value="">AUTO - jo sticker par chhapa hai wahi product</option>' + jobs.map(function (j) {
+                return '<option value="' + esc(j.id) + '">' + esc(j.customerName) + ' | ' + esc(j.productSize) + ' | ' + esc(j.stdPcs) + ' pcs' + (gp === 'All' ? ' (' + esc(j.plant) + ')' : '') + '</option>';
+            }).join('');
+            sel.value = (saved && sel.querySelector('option[value="' + String(saved).replace(/"/g, '') + '"]')) ? String(saved) : '';
+            paintProdFixed();
+        }
+        function paintProdFixed() {
+            var sel = gid('prodFixedJob'); if (!sel) return;
+            var on = !!sel.value, wrap = gid('prodFixedWrap');
+            wrap.style.borderColor = on ? '#ea580c' : ''; wrap.style.background = on ? '#fff7ed' : '';
+            var j = on ? jobMap[sel.value] : null;
+            gid('prodFixedNote').textContent = j ? ('Ab har naya bag: ' + j.customerName + ' | ' + j.productSize + ' ke naam par save hoga (sticker kisi bhi customer ka ho). Wapas sticker wala product: AUTO chunein.') : 'AUTO: bag usi product ka banega jo sticker par hai.';
+        }
+        function onProdFixedChange() {
+            var pr = lsGet(LS.prefs, {}); pr.fixedJob = gid('prodFixedJob').value; lsSet(LS.prefs, pr);
+            paintProdFixed();
+            if (prodCurrent) prodCancel(true);
+            gid('prodCode').focus();
+        }
+        function fixedJobFor(labelJob) {
+            var sel = gid('prodFixedJob'), id = sel ? sel.value : '';
+            var j = id ? jobMap[String(id)] : null;
+            return (j && j.plant === labelJob.plant) ? String(j.id) : '';
         }
 
         function currentProdJob() {
@@ -3293,7 +3342,21 @@
            3) STOCK
            ===================================================================== */
         var stockRowsForCsv = [];
-        function stockBags(plant) { return bcBags.filter(function (b) { return b.status === 'InStock' && (plant === 'All' || b.plant === plant); }); }
+        /* Server tak na pahunche (pending) naye bags bhi stock me turant dikhein, ⏳ ke saath */
+        function pendingStockBags() {
+            var out = [], have = {};
+            bcBags.forEach(function (b) { have[b.serial] = 1; });
+            getQ().forEach(function (q) {
+                if (q.mode !== 'new' || have[q.serial]) return;
+                var lj = jobForSerial(+q.serial) || jobMap[String(q.labelJobId)], j = jobMap[String(q.jobId)] || lj;
+                if (!lj || !j) return;
+                have[q.serial] = 1;
+                out.push({ serial: +q.serial, status: 'InStock', plant: lj.plant, customerName: j.customerName, productSize: j.productSize, pcs: q.pcs,
+                    gross: q.weight, tare: q.tare, net: num(q.weight) - num(q.tare), batchNo: 'B' + moment(q.at).format('YYMMDD') + '-' + String(lj.plant || 'X').charAt(0).toUpperCase(), instruction: j.instruction || '', producedAt: q.at, _pending: true });
+            });
+            return out;
+        }
+        function stockBags(plant) { return bcBags.concat(pendingStockBags()).filter(function (b) { return b.status === 'InStock' && (plant === 'All' || b.plant === plant); }); }
         function groupKey(b) { return [b.plant, normKey(b.customerName), normKey(b.productSize)].join('||'); }
         function groupStock(bags) {
             var g = {};
@@ -3337,7 +3400,7 @@
             gid('stockGroups').innerHTML = groups.map(function (g) {
                 var batches = Object.keys(g.batches).sort().map(function (b) { return esc(b) + ' (' + g.batches[b] + ')'; }).join(', ');
                 var rows = g.bags.slice().sort(function (a, b) { return a.serial - b.serial; }).map(function (b) {
-                    return '<tr class="border-b"><td class="p-1 font-mono font-bold">' + fmtSerial(b.serial) + originBadge(b) + '</td>' +
+                    return '<tr class="border-b"><td class="p-1 font-mono font-bold">' + fmtSerial(b.serial) + originBadge(b) + (b._pending ? ' <span class="text-[10px] bg-orange-500 text-white px-1 rounded">⏳ server par ja raha hai</span>' : '') + '</td>' +
                         '<td class="p-1 text-right">' + num(b.gross).toFixed(3) + '</td><td class="p-1 text-right">' + num(b.tare).toFixed(3) + '</td>' +
                         '<td class="p-1 text-right font-bold">' + num(b.net).toFixed(3) + '</td><td class="p-1 text-right">' + esc(b.pcs) + '</td>' +
                         '<td class="p-1">' + esc(b.batchNo) + '</td><td class="p-1">' + fmtDate(b.producedAt) + '</td></tr>';
