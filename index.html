@@ -540,6 +540,13 @@
             <div id="view-labels" class="hidden p-6">
                 <div class="bg-white rounded-lg shadow-lg p-6 mb-6 max-w-4xl">
                     <h2 class="text-2xl font-bold text-gray-800 mb-1"><i class="fas fa-barcode text-pink-500"></i> Barcode Sticker Print</h2>
+                    <div class="mb-4 bg-pink-50 border border-pink-200 rounded p-2">
+                        <div class="text-xs font-bold text-pink-800 mb-1"><i class="fas fa-print"></i> Sticker kho gaya / phat gaya? Number daal kar wahi sticker dobara print karein (bag bana ho ya nahi). Purana sticker mile to phek dein - ek number do bag par na lage.</div>
+                        <div class="flex gap-2">
+                            <input type="text" id="reprintNo" class="flex-1 min-w-0 border rounded p-2 font-mono uppercase" placeholder="Number ya range: 45  ya  40-48" onkeydown="if(event.key==='Enter'){event.preventDefault();reprintByNumber(this.value);}">
+                            <button onclick="reprintByNumber(document.getElementById('reprintNo').value)" class="bg-pink-600 text-white px-4 rounded font-bold">Print</button>
+                        </div>
+                    </div>
                     <p class="text-sm text-gray-500 mb-4 border-b pb-3">PO dekh kar detail bharein. Har sticker ka number unique hoga, kabhi repeat nahi hoga. Sticker par <b>weight nahi</b> chhapta.</p>
                     <div id="lblEditBanner" class="hidden mb-4 bg-orange-100 border-l-4 border-orange-500 text-orange-900 p-3 rounded text-sm">
                         <div class="font-black"><i class="fas fa-pen mr-1"></i> JOB EDIT: <span id="lblEditInfo" class="font-mono"></span></div>
@@ -1267,7 +1274,7 @@
         /* Admin kaam ke baad lock chhod kar data refresh (warna fetch isSaving par ruk jata hai) */
         function syncAfterAdmin() { isSaving = false; refreshSaveButtons(); return fetchDataFromCloud(true); }
         /* App aur server (Code.gs) ka version same hona chahiye - purana deploy ho to save band */
-        var API_VERSION = 'v9-barcode-2';
+        var API_VERSION = 'v9-barcode-3';
         var backendMismatch = false, backendSeenVersion = '';
         function checkApiVersion(res) {
             if (!res || typeof res !== 'object') return;
@@ -2950,6 +2957,46 @@
             window.print();
         }
 
+        /* Alag-alag number ke sticker ek saath (har number apne job ke design/size me) */
+        function printSerialList(list) {
+            var bySize = {}, order = [];
+            list.forEach(function (n) {
+                var b = bagMap[n], lj = jobForSerial(n);
+                var job = lj;
+                if (b) {
+                    var style = lj || jobMap[String(b.jobId)] || {};
+                    job = { blank: false, customerName: b.customerName, productSize: b.productSize, instruction: b.instruction,
+                        stdPcs: b.pcs, hide: style.hide || {}, stickerSize: style.stickerSize || 'big', fromSerial: n, toSerial: n, stdCount: 1, openCount: 0 };
+                }
+                if (!job) return;
+                var k = stickerKind(job.stickerSize);
+                if (!bySize[k]) { bySize[k] = []; order.push(k); }
+                bySize[k].push(labelHTML(job, n));
+            });
+            if (!order.length) return uiAlert("Ye number kisi sticker job me nahi hai.");
+            var pages = [];
+            order.forEach(function (k) {
+                var info = STICKER_INFO[k], cls = 'label-page' + (info.cls ? ' ' + info.cls : ''), arr = bySize[k];
+                for (var i = 0; i < arr.length; i += info.per) pages.push('<div class="' + cls + '">' + arr.slice(i, i + info.per).join('') + '</div>');
+            });
+            gid('labelPrintArea').innerHTML = pages.join('');
+            setPrintMode('labels');
+            window.print();
+        }
+        function reprintByNumber(raw) {
+            raw = String(raw || '').trim();
+            if (!raw) return uiAlert("Sticker number daalein.");
+            var parts = raw.split('-').map(function (x) { return parseCode(x); });
+            var a = parts[0], b = parts.length > 1 ? parts[1] : parts[0];
+            if (!a || !b || b < a) return uiAlert("Number sahi daalein (jaise 45 ya 40-48).");
+            if (b - a > 500) return uiAlert("Ek baar me 500 se zyada nahi.");
+            var list = [], missing = [];
+            for (var n = a; n <= b; n++) { if (jobForSerial(n)) list.push(n); else missing.push(n); }
+            if (!list.length) return uiAlert("Ye number kisi sticker job me nahi hai" + (navigator.onLine ? ". Sync karke dobara try karein." : "."));
+            if (missing.length) showToast(missing.length + ' number kisi job me nahi the, chhod diye.');
+            printSerialList(list);
+        }
+
         async function reprintRange(jobId) {
             var j = jobMap[String(jobId)];
             if (!j) return;
@@ -3290,7 +3337,8 @@
             var list = lsGet(LS.recent, []);
             if (!list.length) { gid('recentTableBody').innerHTML = '<tr><td colspan="3" class="p-3 text-gray-500">Abhi koi entry nahi.</td></tr>'; return; }
             gid('recentTableBody').innerHTML = list.slice(0, 60).map(function (r) {
-                var st = r.status === 'saved' ? '<span class="inline-block mt-1 text-[11px] bg-green-600 text-white px-2 py-0.5 rounded font-bold">✔ SAVED</span>'
+                var st = r.status === 'deleted' ? '<span class="inline-block mt-1 text-[11px] bg-gray-500 text-white px-2 py-0.5 rounded font-bold">🗑 DELETED</span>'
+                       : r.status === 'saved' ? '<span class="inline-block mt-1 text-[11px] bg-green-600 text-white px-2 py-0.5 rounded font-bold">✔ SAVED</span>'
                        : r.status === 'error' ? '<span class="inline-block mt-1 text-[11px] bg-red-600 text-white px-2 py-0.5 rounded font-bold">✖ NOT SAVED</span>'
                        : '<span class="inline-block mt-1 text-[11px] bg-orange-500 text-white px-2 py-0.5 rounded font-bold">⏳ SAVING...</span>';
                 var kind = r.mode === 'update' ? '<span class="inline-block mt-1 ml-1 text-[11px] bg-yellow-300 px-2 py-0.5 rounded font-bold" title="Ye bag pehle se entered tha, weight/pcs sudhara gaya">CORRECTED</span>' : '';
@@ -3341,7 +3389,7 @@
         /* =====================================================================
            3) STOCK
            ===================================================================== */
-        var stockRowsForCsv = [];
+        var stockRowsForCsv = [], lastStockGroups = [];
         /* Server tak na pahunche (pending) naye bags bhi stock me turant dikhein, ⏳ ke saath */
         function pendingStockBags() {
             var out = [], have = {};
@@ -3389,6 +3437,7 @@
             });
             stockRowsForCsv = bags.slice().sort(function (a, b) { return a.serial - b.serial; });
             var groups = groupStock(bags);
+            lastStockGroups = groups;
             gid('stockTotBags').innerText = bags.length;
             gid('stockTotPcs').innerText = bags.reduce(function (s, b) { return s + (parseInt(b.pcs, 10) || 0); }, 0);
             gid('stockTotWt').innerText = bags.reduce(function (s, b) { return s + num(b.net); }, 0).toFixed(2) + ' kg';
@@ -3397,13 +3446,16 @@
                 return;
             }
             var openAttr = term ? ' open' : '';
-            gid('stockGroups').innerHTML = groups.map(function (g) {
+            gid('stockGroups').innerHTML = groups.map(function (g, gi) {
                 var batches = Object.keys(g.batches).sort().map(function (b) { return esc(b) + ' (' + g.batches[b] + ')'; }).join(', ');
                 var rows = g.bags.slice().sort(function (a, b) { return a.serial - b.serial; }).map(function (b) {
                     return '<tr class="border-b"><td class="p-1 font-mono font-bold">' + fmtSerial(b.serial) + originBadge(b) + (b._pending ? ' <span class="text-[10px] bg-orange-500 text-white px-1 rounded">⏳ server par ja raha hai</span>' : '') + '</td>' +
                         '<td class="p-1 text-right">' + num(b.gross).toFixed(3) + '</td><td class="p-1 text-right">' + num(b.tare).toFixed(3) + '</td>' +
                         '<td class="p-1 text-right font-bold">' + num(b.net).toFixed(3) + '</td><td class="p-1 text-right">' + esc(b.pcs) + '</td>' +
-                        '<td class="p-1">' + esc(b.batchNo) + '</td><td class="p-1">' + fmtDate(b.producedAt) + '</td></tr>';
+                        '<td class="p-1">' + esc(b.batchNo) + '</td><td class="p-1">' + fmtDate(b.producedAt) + '</td>' +
+                        '<td class="p-1 whitespace-nowrap"><button onclick="printSerialList([' + b.serial + '])" title="Sticker dobara print" class="bg-pink-600 text-white px-2 py-1 rounded text-xs mr-1"><i class="fas fa-print"></i></button>' +
+                        (b._pending ? '<button onclick="cancelPendingBag(' + b.serial + ')" title="Entry cancel" class="bg-gray-500 text-white px-2 py-1 rounded text-xs"><i class="fas fa-times"></i></button>'
+                                    : '<button onclick="deleteBag(' + b.serial + ')" title="Bag entry delete (Admin)" class="bg-red-600 text-white px-2 py-1 rounded text-xs"><i class="fas fa-trash"></i></button>') + '</td></tr>';
                 }).join('');
                 return '<details class="bg-white rounded shadow border-l-4 border-teal-500"' + openAttr + '>' +
                     '<summary class="p-3 cursor-pointer flex flex-wrap justify-between gap-2">' +
@@ -3411,8 +3463,10 @@
                         '<span class="font-bold">' + g.bags.length + ' bags &nbsp;|&nbsp; ' + g.pcs + ' pcs &nbsp;|&nbsp; <span class="text-teal-700">' + g.net.toFixed(2) + ' kg</span>' + stockAgeBadge(g.oldest) + '</span>' +
                     '</summary>' +
                     '<div class="px-3 pb-3"><div class="text-xs text-gray-500 mb-1">Batch: ' + batches + '</div>' +
+                    '<div class="flex flex-wrap gap-2 mb-2"><button onclick="printStockGroup(' + gi + ')" class="bg-pink-600 text-white px-3 py-1 rounded text-xs font-bold"><i class="fas fa-print"></i> Is list ke saare sticker print (' + g.bags.length + ')</button>' +
+                    '<button onclick="deleteStockGroup(' + gi + ')" class="bg-red-600 text-white px-3 py-1 rounded text-xs font-bold"><i class="fas fa-trash"></i> Is list ke saare bag delete (Admin)</button></div>' +
                     '<div class="overflow-x-auto max-h-80"><table class="w-full text-sm whitespace-nowrap">' +
-                    '<thead class="bg-gray-100"><tr><th class="p-1 text-left">Bag</th><th class="p-1 text-right">Gross</th><th class="p-1 text-right">Tare</th><th class="p-1 text-right">Net</th><th class="p-1 text-right">Pcs</th><th class="p-1 text-left">Batch</th><th class="p-1 text-left">Date</th></tr></thead>' +
+                    '<thead class="bg-gray-100"><tr><th class="p-1 text-left">Bag</th><th class="p-1 text-right">Gross</th><th class="p-1 text-right">Tare</th><th class="p-1 text-right">Net</th><th class="p-1 text-right">Pcs</th><th class="p-1 text-left">Batch</th><th class="p-1 text-left">Date</th><th class="p-1"></th></tr></thead>' +
                     '<tbody>' + rows + '</tbody></table></div></div></details>';
             }).join('');
         }
@@ -3449,7 +3503,12 @@
             var b = bagMap[n], lj = jobForSerial(n);
             if (!b) {
                 var jobTxt = lj ? (' Sticker job: ' + (lj.blank ? 'Khali sticker' : esc(lj.customerName) + ' | ' + esc(lj.productSize)) + (isOpenSerial(lj, n) ? ' (Open-Qty)' : '') + ' (' + fmtDate(lj.createdAt) + ')') : ' Ye number kisi sticker job me bhi nahi hai.';
-                box.innerHTML = '<div class="bg-yellow-100 text-yellow-900 p-3 rounded font-bold">Bag ' + fmtSerial(n) + ': weight entry nahi hui.' + jobTxt + '</div>';
+                var pend = isQueued(n);
+                box.innerHTML = '<div class="bg-yellow-100 text-yellow-900 p-3 rounded font-bold">Bag ' + fmtSerial(n) + ': ' + (pend ? 'entry phone me hai, server par jaani baaki (⏳).' : 'weight entry nahi hui.') + jobTxt +
+                    '<div class="mt-2 flex flex-wrap gap-3 items-center">' +
+                    (lj ? '<button onclick="printSerialList([' + n + '])" class="bg-pink-600 text-white px-3 py-1 rounded text-xs font-bold"><i class="fas fa-print"></i> Ye sticker dobara print</button>' : '') +
+                    (pend ? '<button onclick="cancelPendingBag(' + n + ')" class="text-red-600 text-xs font-bold underline">Ye entry cancel karein (abhi server par nahi gayi)</button>' : '') +
+                    '</div></div>';
                 return;
             }
             var stat = b.status === 'InStock'
@@ -3489,11 +3548,67 @@
                 try {
                     var res = await postJSON({ action: 'deleteBag', serial: n, password: pwd });
                     if (res.status !== 'success') uiAlert("Error: " + (res.message || ''));
-                    else { showToast('Bag entry delete ho gayi.'); gid('lookupResult').classList.add('hidden'); }
+                    else { showToast('Bag entry delete ho gayi.'); gid('lookupResult').classList.add('hidden'); markRecentDeleted([n]); }
                 } catch (e) { uiAlert("Network Error. Refresh karke check karein."); }
                 hideLoading();
                 syncAfterAdmin();
             } finally { isSaving = false; refreshSaveButtons(); }
+        }
+
+        /* Stock ke ek group (customer + size) ke saare bag ek saath delete (Admin) */
+        async function deleteBagsBulk(serials, title) {
+            serials = (serials || []).filter(function (n) { var b = bagMap[n]; return b && b.status === 'InStock'; });
+            if (!serials.length) return uiAlert("Delete karne ke liye stock ka koi bag nahi.");
+            if (isSaving) return;
+            if (!navigator.onLine) return uiAlert("OFFLINE - internet aane par karein.");
+            var net = serials.reduce(function (sm, n) { return sm + num(bagMap[n].net); }, 0);
+            if (!await uiConfirm('⚠ ' + serials.length + ' bag ki entry DELETE hogi' + (title ? ' (' + title + ')' : '') + '\nKul net: ' + net.toFixed(3) + ' kg\n\nSticker wahi rahenge - dobara scan karke naya weight daal sakte hain.\nTransfer wale bag nahi hatenge (pehle transfer Undo).\n\nAage badhein?')) return;
+            isSaving = true; refreshSaveButtons();
+            try {
+                var pwd = await askPassword(serials.length + ' bag entry delete (Admin)');
+                if (!pwd) return;
+                showLoading('Deleting ' + serials.length + ' bags...');
+                try {
+                    var res = await postJSON({ action: 'deleteBags', serials: serials, password: pwd }, 60000);
+                    hideLoading();
+                    if (res.status !== 'success') uiAlert("Error: " + (res.message || ''));
+                    else {
+                        markRecentDeleted(res.deleted || []);
+                        var sk = res.skipped || [];
+                        uiAlert('✔ ' + (res.deleted || []).length + ' bag entry delete ho gayi.' + (sk.length ? '\n\nNahi hate (' + sk.length + '):\n' + sk.slice(0, 15).map(function (x) { return fmtSerial(x.serial) + ': ' + x.reason; }).join('\n') : ''));
+                    }
+                } catch (e) { hideLoading(); uiAlert("Network Error. Refresh karke check karein (ho sakta hai delete ho gaya ho)."); }
+                syncAfterAdmin();
+            } finally { isSaving = false; refreshSaveButtons(); }
+        }
+        function deleteStockGroup(i) {
+            var g = lastStockGroups[i]; if (!g) return;
+            var real = g.bags.filter(function (b) { return !b._pending; }).map(function (b) { return b.serial; });
+            if (g.bags.some(function (b) { return b._pending; })) showToast('⏳ Pending bag server par jaane ke baad hi delete honge.');
+            deleteBagsBulk(real, g.customer + ' | ' + g.size + ' | ' + g.plant);
+        }
+        function printStockGroup(i) {
+            var g = lastStockGroups[i]; if (!g) return;
+            printSerialList(g.bags.map(function (b) { return b.serial; }).sort(function (a, b) { return a - b; }));
+        }
+        /* Jo entry abhi server par nahi gayi, use phone se hi hata do */
+        async function cancelPendingBag(n) {
+            if (qBusy) return uiAlert("Abhi ye entry server par ja rahi hai. 5 second baad dobara dekhein.");
+            var q = getQ(), it = q.find(function (x) { return +x.serial === +n; });
+            if (!it) return uiAlert("Ye entry pehle hi server par pahunch chuki hai. Stock me bag lookup se delete karein.");
+            if (!await uiConfirm('Bag ' + fmtSerial(n) + ' ki entry (' + num(it.weight).toFixed(3) + ' kg) cancel karein? Ye abhi server par nahi gayi hai.')) return;
+            if (qBusy) return uiAlert("Abhi ye entry server par ja rahi hai. 5 second baad dobara dekhein.");
+            setQ(getQ().filter(function (x) { return +x.serial !== +n; }));
+            markRecent(it.clientId, 'deleted', 'Cancel kiya');
+            renderRecent(); refreshBarcodeViews();
+            gid('lookupResult').classList.add('hidden');
+            showToast('Entry cancel ho gayi.');
+        }
+        function markRecentDeleted(serials) {
+            var set = {}; serials.forEach(function (n) { set[+n] = 1; });
+            var list = lsGet(LS.recent, []), ch = false;
+            list.forEach(function (r) { if (set[+r.serial] && r.status !== 'deleted') { r.status = 'deleted'; ch = true; } });
+            if (ch) { lsSet(LS.recent, list); renderRecent(); }
         }
 
         /* =====================================================================
@@ -3878,7 +3993,7 @@
         /* Bag ka sticker phat gaya / galat roll ka laga: usi number ka sticker bag ki ASLI detail (product + pcs) se */
         function reprintBagSticker(n) {
             var b = bagMap[n];
-            if (!b) return uiAlert("Bag nahi mila.");
+            if (!b) { if (jobForSerial(n)) return printSerialList([n]); return uiAlert("Bag nahi mila."); }
             var style = jobForSerial(n) || jobMap[String(b.jobId)] || {};
             var job = {
                 blank: false, customerName: b.customerName, productSize: b.productSize, instruction: b.instruction,
