@@ -14,7 +14,7 @@
     <style>
         /* ===================== PRINT STYLES ===================== */
         @media print {
-            .app-container, #loadingOverlay, #draftAlert, #toast, #scanModal, #appModal, #diagBox { display: none !important; }
+            .app-container, #loadingOverlay, #draftAlert, #toast, #scanModal, #appModal, #uiDialog, #photoRetry, #dispResumeAlert, #apiVersionAlert, #diagBox { display: none !important; }
             body { background-color: white; margin: 0; padding: 0; font-family: Arial, sans-serif; color: black; }
             @page { margin: 10mm; size: A4; }
 
@@ -88,6 +88,13 @@
         button:disabled { opacity: 0.5; cursor: not-allowed !important; }
         .origin-badge { display: inline-block; font-size: 10px; font-weight: 700; background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; border-radius: 4px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
 
+        /* App ke apne dialog - CDN (Tailwind) na chale tab bhi sahi dikhen */
+        #uiDialog { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); }
+        #uiDialog > div { background: #fff; border-radius: 12px; width: 100%; max-width: 28rem; display: flex; flex-direction: column; }
+        #uiDialog .flex { display: flex; }
+        #photoRetry { position: fixed; left: 0.5rem; right: 0.5rem; }
+        #uiDialog.hidden, #photoRetry.hidden { display: none; }
+
         /* ===================== MOBILE LAYOUT ===================== */
         @media screen and (max-width: 767px) {
             .app-container { flex-direction: column; }
@@ -104,12 +111,32 @@
             .bag-entry-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
             input, select, textarea { font-size: 16px !important; }
             .bag-card input { font-size: 16px; }
+
+            /* Page khud scroll ho (andar ka scroll box nahi) - keyboard khulne par input chhupta nahi */
+            html, body { height: auto; }
+            .app-container { height: auto !important; min-height: 100vh; min-height: 100dvh; overflow: visible !important; }
+            .main-area { height: auto !important; overflow: visible !important; flex: none !important; }
+            /* Header upar chipka rahe; Title + Plant filter upar scroll ho jaate hain, sirf Tabs dikhte hain (top JS se) */
+            .app-sidebar { position: -webkit-sticky !important; position: sticky !important; z-index: 40; }
+            #syncBar { position: static !important; padding-bottom: max(0.75rem, env(safe-area-inset-bottom)) !important; }
+            .flex-1 { min-width: 0; }
+            #view-labels .grid > *, #packingForm .grid > * { min-width: 0; }
+            #view-labels .md\:col-span-4 { grid-column: span 2 / span 2; }
+            .bag-entry-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); max-height: none !important; }
+            /* Table ke chhote icon button bhi ungli se dab sakein (36px) */
+            td button, td a { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
+        }
+        @media screen and (max-width: 399px) {
+            .app-sidebar .side-sub { display: none; }
+            .app-sidebar .side-title h1 { font-size: 1.1rem; }
+            #prodWt, #prodPcs, #prodTare { font-size: 20px !important; padding: 8px 4px !important; }
+            [id^="view-"] { padding: 8px !important; }
         }
     </style>
 </head>
 <body class="bg-gray-100 font-sans text-gray-800">
     <!-- Error box: koi JavaScript error aaye to screen par dikhega (screenshot bhejein) -->
-    <div id="diagBox" style="display:none;position:fixed;left:0;right:0;top:0;z-index:99999;background:#b91c1c;color:#fff;font:12px/1.4 monospace;padding:8px;white-space:pre-wrap;max-height:40vh;overflow:auto" onclick="this.style.display='none'"></div>
+    <div id="diagBox" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#b91c1c;color:#fff;font:12px/1.4 monospace;padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));white-space:pre-wrap;max-height:40vh;overflow:auto" onclick="this.style.display='none'"></div>
     <script>
         window.__diag = function (m) { try { var b = document.getElementById('diagBox'); b.style.display = 'block'; b.textContent += m + '\n'; } catch (e) {} };
         window.addEventListener('error', function (e) {
@@ -177,13 +204,34 @@
     </div>
 
     <!-- MAIN APP CONTAINER -->
+    <!-- Photo se barcode nahi padha: retry banner -->
+    <div id="photoRetry" class="hidden fixed left-2 right-2 bottom-2 z-[70] bg-gray-900 text-white rounded-xl shadow-2xl p-3" style="bottom:max(0.5rem,env(safe-area-inset-bottom));">
+        <p class="font-bold text-sm">❌ Photo me barcode nahi padha gaya</p>
+        <p class="text-xs text-gray-300 mt-1">Barcode photo ki chaudai ka kam se kam aadha ho, chamak barcode par na pade, photo hilni nahi chahiye.</p>
+        <div class="flex gap-2 mt-2">
+            <button type="button" onclick="photoRetryAgain()" class="flex-1 bg-violet-500 py-3 rounded-lg font-black"><i class="fas fa-camera"></i> Photo Dobara Lein</button>
+            <button type="button" onclick="photoRetryType()" class="flex-1 bg-white text-gray-900 py-3 rounded-lg font-bold">Number type karein</button>
+            <button type="button" onclick="hidePhotoRetry()" class="px-3 text-gray-300" aria-label="Band"><i class="fas fa-times"></i></button>
+        </div>
+    </div>
+    <!-- In-app dialog (native alert/confirm ki jagah - iPhone "Suppress dialogs" nahi aayega) -->
+    <div id="uiDialog" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center p-4" style="z-index:9999;padding-top:max(1rem,env(safe-area-inset-top));padding-bottom:max(1rem,env(safe-area-inset-bottom));" role="dialog" aria-modal="true">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md flex flex-col" style="max-height:85vh">
+            <div id="uiDialogTitle" class="px-4 pt-4 text-lg font-black text-gray-800"></div>
+            <div id="uiDialogMsg" class="px-4 py-3 text-[15px] text-gray-800 overflow-y-auto" style="white-space:pre-wrap;word-break:break-word"></div>
+            <div class="flex gap-2 p-3 border-t">
+                <button type="button" id="uiDialogCancel" class="flex-1 bg-gray-200 text-gray-800 py-3 rounded-lg font-bold">Cancel</button>
+                <button type="button" id="uiDialogOk" class="flex-1 bg-blue-600 text-white py-3 rounded-lg font-black">OK</button>
+            </div>
+        </div>
+    </div>
     <div class="app-container flex overflow-hidden">
 
         <!-- Sidebar -->
         <div class="app-sidebar w-64 bg-gray-900 text-white flex flex-col relative">
             <div class="side-title p-4 border-b border-gray-800">
                 <h1 class="text-xl font-bold text-blue-400">Flexochem</h1>
-                <p class="text-xs text-gray-400">Enterprise System v9 + Barcode</p>
+                <p class="side-sub text-xs text-gray-400">Enterprise System v9 + Barcode</p>
                 <span class="inline-block mt-1 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded tracking-widest">TEST COPY</span>
             </div>
 
@@ -249,6 +297,19 @@
                 </div>
             </div>
 
+            <div id="apiVersionAlert" class="hidden bg-red-600 text-white p-4 m-4 rounded shadow">
+                <p class="font-black"><i class="fas fa-exclamation-triangle"></i> Backend update pending: Apps Script me naya Code.gs deploy karein</p>
+                <p class="text-sm mt-1">Jab tak server update nahi hota, Save band hai (data aadha-adhura na bane). Production ke bag phone me safe rahenge.</p>
+                <p class="text-xs mt-1 opacity-80" id="apiVersionInfo"></p>
+            </div>
+            <div id="dispResumeAlert" class="hidden bg-orange-100 border-l-4 border-orange-500 text-orange-900 p-4 m-4 rounded shadow flex justify-between items-center gap-3">
+                <div>
+                    <p class="font-bold"><i class="fas fa-truck-loading"></i> Adhura Dispatch!</p>
+                    <p class="text-sm" id="dispResumeInfo">Ek gaadi ki loading beech me chhoot gayi thi.</p>
+                </div>
+                <button onclick="resumeDispatch()" class="bg-orange-600 text-white px-4 py-2 rounded font-bold text-sm whitespace-nowrap">Resume Dispatch</button>
+            </div>
+
             <!-- DASHBOARD VIEW -->
             <div id="view-dashboard" class="p-6">
                 <div class="flex justify-between items-center mb-6 gap-2">
@@ -285,7 +346,7 @@
                     <div class="font-bold mb-2">⚠ Server se connection nahi hai.</div>
                     <div class="mb-2">Apps Script ke Web app link (jo <b>/exec</b> par khatam hota hai) yaha paste karein. Ye sirf is phone me yaad rahega.</div>
                     <div class="flex gap-2">
-                        <input type="url" id="apiUrlInput" class="flex-1 border p-2 rounded text-gray-800" placeholder="Apps Script /exec link">
+                        <input type="url" id="apiUrlInput" class="flex-1 min-w-0 border p-2 rounded text-gray-800" placeholder="Apps Script /exec link">
                         <button type="button" onclick="saveApiUrl()" class="bg-red-600 text-white px-4 rounded font-bold">Connect</button>
                     </div>
                 </div>
@@ -353,9 +414,9 @@
 
                             <div class="col-span-2 bg-yellow-100 p-2 rounded border border-yellow-300 shadow-inner">
                                 <label class="block font-bold text-yellow-800 mb-1">Master Standard (Apply to all)</label>
-                                <div class="flex items-center space-x-2 text-xs">
-                                    <span>Pcs/Bag: <input type="number" id="stdPcs" class="w-16 border p-1 rounded font-bold text-center" value="50" onchange="updateMasterSettings()"></span>
-                                    <span>Tare: <input type="number" step="0.001" id="tarePerBag" class="w-20 border p-1 rounded font-bold text-center text-red-600" value="0.370" onchange="updateMasterSettings()"> kg</span>
+                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                    <span>Pcs/Bag: <input type="number" id="stdPcs" class="w-16 border p-1 rounded font-bold text-center" value="50" onfocus="this.dataset.prev=this.value" onchange="updateMasterSettings()"></span>
+                                    <span>Tare: <input type="number" step="0.001" id="tarePerBag" class="w-20 border p-1 rounded font-bold text-center text-red-600" value="0.370" onfocus="this.dataset.prev=this.value" onchange="updateMasterSettings()"> kg</span>
                                 </div>
                             </div>
                         </div>
@@ -444,7 +505,8 @@
             <div id="view-history" class="hidden p-6">
                 <div class="flex flex-wrap justify-between items-center mb-6 gap-2">
                     <h2 class="text-2xl font-bold text-gray-800">Database History</h2>
-                    <div class="flex gap-2">
+                    <div class="flex flex-wrap gap-2 items-center">
+                        <label class="flex items-center gap-1 text-xs bg-white border rounded px-2 py-2 font-bold"><input type="checkbox" id="printCompanyToggle" class="w-4 h-4" onchange="savePrintCompanyPref()"> Print / PDF me company naam</label>
                         <button onclick="exportHistoryCSV()" class="bg-white border px-4 py-2 rounded font-bold hover:bg-gray-100 shadow-sm text-green-700"><i class="fas fa-file-csv mr-1"></i> Export CSV</button>
                         <button onclick="fetchDataFromCloud()" class="bg-gray-200 px-4 py-2 rounded font-bold hover:bg-gray-300 shadow-sm text-blue-700"><i class="fas fa-sync-alt mr-1"></i> Refresh Data</button>
                     </div>
@@ -470,7 +532,12 @@
             <div id="view-labels" class="hidden p-6">
                 <div class="bg-white rounded-lg shadow-lg p-6 mb-6 max-w-4xl">
                     <h2 class="text-2xl font-bold text-gray-800 mb-1"><i class="fas fa-barcode text-pink-500"></i> Barcode Sticker Print</h2>
-                    <p class="text-sm text-gray-500 mb-4 border-b pb-3">PO dekh kar detail bharein. Har sticker ka number unique hoga, kabhi repeat nahi hoga. Sticker par <b>weight nahi</b> chhapta. A4 sheet par 40 sticker (4 x 10).</p>
+                    <p class="text-sm text-gray-500 mb-4 border-b pb-3">PO dekh kar detail bharein. Har sticker ka number unique hoga, kabhi repeat nahi hoga. Sticker par <b>weight nahi</b> chhapta.</p>
+                    <div id="lblEditBanner" class="hidden mb-4 bg-orange-100 border-l-4 border-orange-500 text-orange-900 p-3 rounded text-sm">
+                        <div class="font-black"><i class="fas fa-pen mr-1"></i> JOB EDIT: <span id="lblEditInfo" class="font-mono"></span></div>
+                        <div class="text-xs mt-1">Galti sudhar kar "Job Update" dabayein (Admin password). Is job aur iske "+ Extra" sticker ka naam ek saath badlega, aur jo bag abhi STOCK me hain unka naam bhi sahi ho jayega. Dispatch ho chuke bag / bani packing list nahi badlegi. Sticker ki ginti edit me nahi badalti.</div>
+                        <button type="button" onclick="cancelLabelEdit()" class="mt-2 bg-white border px-3 py-1 rounded font-bold">Edit Cancel</button>
+                    </div>
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
                         <div>
                             <label class="block font-bold mb-1">Plant <span class="text-red-500">*</span></label>
@@ -543,7 +610,7 @@
                             </div>
                         </div>
                     </div>
-                    <button onclick="createLabelJob()" class="save-btn mt-4 w-full md:w-auto bg-pink-600 text-white px-6 py-3 rounded font-bold hover:bg-pink-700 shadow">
+                    <button id="lblMainBtn" onclick="createLabelJob()" class="save-btn mt-4 w-full md:w-auto bg-pink-600 text-white px-6 py-3 rounded font-bold hover:bg-pink-700 shadow">
                         <i class="fas fa-print mr-1"></i> Number Generate karke Print karein
                     </button>
                 </div>
@@ -566,9 +633,15 @@
                 <div class="bg-white rounded-lg shadow-lg p-4 md:p-6 max-w-3xl">
                     <h2 class="text-2xl font-bold text-gray-800 mb-1"><i class="fas fa-weight-hanging text-orange-500"></i> Production Scan</h2>
                     <p class="text-sm text-gray-500 mb-4">Bag par sticker chipkaayein &rarr; scan karein &rarr; weight daal kar Save. (Diary ki zaroorat nahi)</p>
+                    <div id="prodToday" class="grid grid-cols-3 gap-2 mb-4 text-center">
+                        <div class="bg-orange-50 border border-orange-200 rounded p-2"><div class="text-[10px] font-bold text-gray-500 uppercase">Aaj ke Bags</div><div id="todayBags" class="text-xl font-black text-orange-700">0</div></div>
+                        <div class="bg-orange-50 border border-orange-200 rounded p-2"><div class="text-[10px] font-bold text-gray-500 uppercase">Aaj ke Pcs</div><div id="todayPcs" class="text-xl font-black text-orange-700">0</div></div>
+                        <div class="bg-orange-50 border border-orange-200 rounded p-2"><div class="text-[10px] font-bold text-gray-500 uppercase">Aaj ka Net (kg)</div><div id="todayNet" class="text-xl font-black text-teal-700">0</div></div>
+                        <div id="todayPlant" class="col-span-3 text-[11px] text-gray-500 -mt-1"></div>
+                    </div>
 
                     <div class="flex gap-2">
-                        <input type="text" id="prodCode" autocomplete="off" class="flex-1 border-2 border-orange-300 p-3 rounded-lg font-mono font-black text-lg uppercase" placeholder="Scan / number type karein" onkeydown="if(event.key==='Enter'){event.preventDefault();prodLookup(this.value);}">
+                        <input type="text" id="prodCode" autocomplete="off" class="flex-1 min-w-0 border-2 border-orange-300 p-3 rounded-lg font-mono font-black text-lg uppercase" placeholder="Scan / number type karein" onkeydown="if(event.key==='Enter'){event.preventDefault();prodLookup(this.value);}">
                         <button onclick="prodLookup(document.getElementById('prodCode').value)" class="bg-gray-800 text-white px-4 rounded-lg font-bold">Go</button>
                         <button onclick="openScanner('prod')" class="bg-orange-500 text-white px-4 rounded-lg font-bold text-lg" title="Camera se scan"><i class="fas fa-camera"></i></button>
                     </div>
@@ -590,8 +663,10 @@
                                 <span id="prodOpenBadge" class="hidden text-xs font-black px-2 py-1 rounded bg-orange-600 text-white">OPEN-QTY / LOOSE BAG &mdash; Pcs daalein</span>
                             </div>
                         </div>
+                        <button type="button" id="prodChangeLink" onclick="prodShowPicker()" class="hidden mt-2 text-xs text-blue-700 underline font-bold">Galat roll ka sticker laga hai? Product badlein</button>
                         <div id="prodJobPickWrap" class="hidden mt-3">
-                            <label class="block text-xs font-bold text-red-700 mb-1">Khali sticker hai &mdash; ye bag kis product ka hai? *</label>
+                            <label id="prodPickLabel" class="block text-xs font-bold text-red-700 mb-1">Khali sticker hai &mdash; ye bag kis product ka hai? *</label>
+                            <div id="prodPickNote" class="hidden text-[11px] text-orange-800 font-semibold mb-1">⚠ Sticker par chhapa product alag hai. Save ke baad Stock &gt; Bag lookup se is bag ka sahi sticker dobara print karke badal dein.</div>
                             <select id="prodJobPick" class="w-full border-2 border-red-300 p-2 rounded font-bold bg-white" onchange="onProdJobPick()"></select>
                         </div>
                         <div id="prodInfo" class="mt-2 text-sm"></div>
@@ -623,9 +698,9 @@
                         <span id="prodQueueInfo" class="text-xs font-bold text-orange-700"></span>
                     </div>
                     <div class="bg-white rounded shadow overflow-x-auto border-t-4 border-orange-500">
-                        <table class="w-full text-left whitespace-nowrap text-sm">
+                        <table class="w-full text-left text-sm">
                             <thead class="bg-gray-800 text-white"><tr>
-                                <th class="p-2">Bag</th><th class="p-2">Customer / Size</th><th class="p-2 text-right">Gross</th><th class="p-2 text-right">Pcs</th><th class="p-2 text-right">Tare</th><th class="p-2 text-right">Net</th><th class="p-2">Status</th>
+                                <th class="p-2">Bag / Status</th><th class="p-2">Customer / Size</th><th class="p-2 text-right">Weight</th>
                             </tr></thead>
                             <tbody id="recentTableBody"></tbody>
                         </table>
@@ -650,7 +725,7 @@
                 <div class="bg-white rounded shadow p-3 mb-4 grid md:grid-cols-2 gap-3">
                     <input type="text" id="stockSearch" oninput="renderStock()" class="w-full border rounded p-2" placeholder="Search: customer, size, batch, bag no...">
                     <div class="flex gap-2">
-                        <input type="text" id="lookupCode" class="flex-1 border rounded p-2 font-mono uppercase" placeholder="Bag lookup: number / scan" onkeydown="if(event.key==='Enter'){event.preventDefault();bagLookup(this.value);}">
+                        <input type="text" id="lookupCode" class="flex-1 min-w-0 border rounded p-2 font-mono uppercase" placeholder="Bag lookup: number / scan" onkeydown="if(event.key==='Enter'){event.preventDefault();bagLookup(this.value);}">
                         <button onclick="bagLookup(document.getElementById('lookupCode').value)" class="bg-gray-800 text-white px-3 rounded font-bold">Find</button>
                         <button onclick="openScanner('lookup')" class="bg-teal-600 text-white px-3 rounded font-bold"><i class="fas fa-camera"></i></button>
                     </div>
@@ -722,12 +797,16 @@
                             <div class="bg-gray-50 rounded p-2"><div class="text-xs text-gray-500 font-bold">Baaki (target)</div><div class="font-black text-red-600" id="dispLeft">-</div></div>
                         </div>
                         <div class="flex gap-2 mt-4">
-                            <input type="text" id="dispCode" autocomplete="off" class="flex-1 border-2 border-red-300 p-3 rounded-lg font-mono font-black text-lg uppercase" placeholder="Scan / number type karein" onkeydown="if(event.key==='Enter'){event.preventDefault();dispScan(this.value);this.value='';}">
+                            <input type="text" id="dispCode" autocomplete="off" class="flex-1 min-w-0 border-2 border-red-300 p-3 rounded-lg font-mono font-black text-lg uppercase" placeholder="Scan / number type karein" onkeydown="if(event.key==='Enter'){event.preventDefault();dispScan(this.value);this.value='';}">
                             <button onclick="var i=document.getElementById('dispCode');dispScan(i.value);i.value='';" class="bg-gray-800 text-white px-4 rounded-lg font-bold">Add</button>
                             <button onclick="openScanner('disp')" class="bg-red-600 text-white px-4 rounded-lg font-bold text-lg"><i class="fas fa-camera"></i></button>
                         </div>
                         <button type="button" onclick="openLiveApp()" class="liveAppLink hidden mt-2 w-full bg-violet-700 text-white py-2 rounded-lg font-black"><i class="fas fa-video mr-1"></i> Live Camera App kholein (tez lagaatar scan)</button>
                         <div id="dispMsg" class="mt-3 p-3 rounded font-bold text-sm bg-gray-100 text-gray-600">Bag scan karna shuru karein.</div>
+                        <div id="dispBadAlert" class="hidden mt-3 p-3 rounded bg-red-100 border border-red-400 text-red-800 text-sm">
+                            <p class="font-bold"><i class="fas fa-exclamation-triangle"></i> <span id="dispBadInfo"></span></p>
+                            <button type="button" onclick="removeInvalidScanned()" class="mt-2 bg-red-600 text-white px-3 py-2 rounded font-bold">Remove Missing/Invalid Bags</button>
+                        </div>
                         <div class="flex flex-wrap gap-2 mt-4">
                             <button onclick="finishDispatch()" class="save-btn flex-1 bg-green-600 text-white py-3 rounded-lg font-black hover:bg-green-700"><i class="fas fa-file-alt mr-1"></i> Loading Complete &rarr; Packing List Banayein</button>
                             <button onclick="cancelDispatch()" class="bg-gray-300 px-4 py-3 rounded-lg font-bold">Cancel Dispatch</button>
@@ -786,11 +865,17 @@
                             <input type="number" inputmode="numeric" id="trfFirstN" class="w-20 border p-2 rounded font-bold text-center" placeholder="N">
                             <button type="button" onclick="trfSelectFirstN()" class="bg-violet-100 text-violet-800 px-3 py-2 rounded font-bold">Select First N Bags</button>
                         </div>
+                        <div class="flex items-center gap-1">
+                            <input type="number" inputmode="numeric" id="trfRangeFrom" class="w-24 border p-2 rounded font-bold text-center" placeholder="From">
+                            <span class="font-bold">–</span>
+                            <input type="number" inputmode="numeric" id="trfRangeTo" class="w-24 border p-2 rounded font-bold text-center" placeholder="To">
+                            <button type="button" onclick="trfSelectRange()" class="bg-violet-100 text-violet-800 px-3 py-2 rounded font-bold">Select Range</button>
+                        </div>
                         <button type="button" onclick="trfClearSelection()" class="bg-gray-200 px-3 py-2 rounded font-bold">Clear</button>
                     </div>
 
                     <div class="flex gap-2 mt-3">
-                        <input type="text" id="trfCode" autocomplete="off" class="flex-1 border-2 border-violet-300 p-3 rounded-lg font-mono font-black text-lg uppercase" placeholder="Bag scan / number type karein" onkeydown="if(event.key==='Enter'){event.preventDefault();trfScan(this.value);this.value='';}">
+                        <input type="text" id="trfCode" autocomplete="off" class="flex-1 min-w-0 border-2 border-violet-300 p-3 rounded-lg font-mono font-black text-lg uppercase" placeholder="Bag scan / number type karein" onkeydown="if(event.key==='Enter'){event.preventDefault();trfScan(this.value);this.value='';}">
                         <button onclick="var i=document.getElementById('trfCode');trfScan(i.value);i.value='';" class="bg-gray-800 text-white px-4 rounded-lg font-bold">Add</button>
                         <button onclick="openScanner('transfer')" class="bg-violet-600 text-white px-4 rounded-lg font-bold text-lg"><i class="fas fa-camera"></i></button>
                     </div>
@@ -859,7 +944,7 @@
     <!-- ===================== PACKING LIST PRINT LAYOUT ===================== -->
     <div id="printArea">
         <div class="text-center mb-4">
-            <h1 class="text-2xl font-extrabold uppercase tracking-wide">Flexochem Ventures Pvt Ltd</h1>
+            <h1 id="printCompanyName" class="text-2xl font-extrabold uppercase tracking-wide">Flexochem Ventures Pvt Ltd</h1>
             <div id="printPlantHeader" class="text-md font-bold text-gray-600 tracking-widest border border-black inline-block px-3 py-1 mt-1 mb-1 rounded uppercase"></div>
             <h2 class="text-lg font-bold">PACKING LIST</h2>
             <div class="text-right text-xs mt-1 font-mono font-bold" id="printPackingNo"></div>
@@ -899,7 +984,7 @@
 
     <!-- CAMERA SCANNER MODAL -->
     <div id="scanModal" class="hidden fixed inset-0 bg-black z-[60] flex flex-col">
-        <div class="flex justify-between items-center p-3 text-white gap-2">
+        <div class="flex flex-wrap justify-between items-center p-3 text-white gap-2" style="padding-top:max(0.75rem,env(safe-area-inset-top));padding-left:max(0.75rem,env(safe-area-inset-left));padding-right:max(0.75rem,env(safe-area-inset-right));">
             <div class="font-bold" id="scanTitle">Scan</div>
             <div class="flex gap-2">
                 <button id="torchBtn" onclick="toggleTorch()" class="hidden bg-yellow-400 text-black px-3 py-2 rounded font-black"><i class="fas fa-lightbulb"></i> Torch</button>
@@ -908,7 +993,7 @@
             </div>
         </div>
         <div id="scanReader" class="w-full flex-1 overflow-hidden"></div>
-        <div id="scanStatus" class="p-4 text-center text-white text-lg font-bold min-h-[4rem]">Barcode ko lambai me (aadha-pauna screen) camera ke saamne rakhein</div>
+        <div id="scanStatus" class="p-4 text-center text-white text-lg font-bold min-h-[4rem]" style="padding-bottom:max(1rem,env(safe-area-inset-bottom));">Barcode ko lambai me (aadha-pauna screen) camera ke saamne rakhein</div>
     </div>
 
     <script>
@@ -947,6 +1032,69 @@
         function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
         function isTrue(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
         function norm(s) { return String(s == null ? '' : s).trim().toUpperCase().replace(/\s+/g, ' '); }
+        /* Product milane ke liye: space, dot, dash, bade-chhote akshar sab ignore ("1860x280x105 M" = "1860X280X105M") */
+        function normKey(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+        function editDistance(a, b, max) {
+            if (Math.abs(a.length - b.length) > max) return max + 1;
+            var prev = [], cur, i, j;
+            for (j = 0; j <= b.length; j++) prev[j] = j;
+            for (i = 1; i <= a.length; i++) {
+                cur = [i];
+                var rowMin = i;
+                for (j = 1; j <= b.length; j++) {
+                    cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+                    if (cur[j] < rowMin) rowMin = cur[j];
+                }
+                if (rowMin > max) return max + 1;
+                prev = cur;
+            }
+            return prev[b.length];
+        }
+        /* Pehle se bane Customer / Size naam (sabhi jagah se) */
+        function knownNames(field) {
+            var m = {};
+            var add = function (v) { v = String(v == null ? '' : v).trim(); if (v) m[v] = (m[v] || 0) + 1; };
+            appData.forEach(function (r) { add(field === 'customer' ? r.customerName : r.productSize); });
+            bcJobs.forEach(function (j) { add(field === 'customer' ? j.customerName : j.productSize); });
+            bcBags.forEach(function (b) { add(field === 'customer' ? b.customerName : b.productSize); });
+            return m;
+        }
+        /* Spelling galti se naya product na bane:
+           - same naam (sirf space/dot/case ka farak) -> purani spelling apne aap
+           - 1-2 akshar ka farak -> poochho: kya aapka matlab ye hai?
+           return: final naam, ya null (user ne rok diya) */
+        async function resolveName(value, field) {
+            value = String(value || '').trim();
+            if (!value) return value;
+            var label = field === 'customer' ? 'Customer' : 'Size';
+            var names = knownNames(field), key = normKey(value);
+            var exact = null, close = null, best = 99;
+            Object.keys(names).forEach(function (n) {
+                var k = normKey(n);
+                if (k === key) { if (!exact || names[n] > names[exact]) exact = n; return; }
+                if (key.length < 4 || k.length < 4) return;
+                /* Number alag = product alag (300x400 aur 100x200 galti nahi, alag size hain) */
+                if (key.replace(/[^0-9]/g, '') !== k.replace(/[^0-9]/g, '')) return;
+                var maxD = key.length >= 5 ? 2 : 1;
+                var d = editDistance(key, k, maxD);
+                if (d <= maxD && (d < best || (d === best && names[n] > names[close]))) { best = d; close = n; }
+            });
+            if (exact) {
+                if (field === 'customer' ? exact.toUpperCase() !== value.toUpperCase() : exact !== value) showToast(label + ': pehle wali spelling "' + exact + '" use ki.');
+                return exact;
+            }
+            if (close) {
+                var ok = await uiConfirm('⚠ ' + label + ' "' + value + '" naya lag raha hai.\nPehle se "' + close + '" hai - kya wahi hai?\n\nOK = "' + close + '" use karein\nCancel = aage poochhenge');
+                if (ok) return close;
+                if (!await uiConfirm('"' + value + '" ko NAYA ' + label + ' maan kar aage badhein?\n(Stock me ye alag product dikhega)')) return null;
+            }
+            return value;
+        }
+
+        /* Packing List print / PDF me company naam (kuch customer nahi chahte) */
+        function printCompanyOn() { var p = lsGet(LS.prefs, {}); return p.printCompany !== false; }
+        function savePrintCompanyPref() { var p = lsGet(LS.prefs, {}); p.printCompany = gid('printCompanyToggle').checked; lsSet(LS.prefs, p); }
+        function applyPrintCompany() { var h = gid('printCompanyName'); if (h) h.style.display = printCompanyOn() ? '' : 'none'; }
         function todayStr() { return window.moment ? moment().format('YYYY-MM-DD') : new Date().toISOString().slice(0, 10); }
         function lsGet(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
         function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -989,6 +1137,7 @@
             step('month', function () { gid('dashboardMonthFilter').value = today.slice(0, 7); });
             step('bags', function () { addBags(20); });
             step('net', function () { updateNetUI(); });
+            step('prefs', function () { gid('printCompanyToggle').checked = printCompanyOn(); });
             step('cache', function () { hydrateFromCache(); });
             step('barcode', function () { initBarcodeModule(); });
             step('transfer', function () { initTransferModule(); });
@@ -1007,7 +1156,9 @@
             try {
                 var w = gid('syncWarn');
                 if (w) w.textContent = '⚠ ' + String(msg).slice(0, 120);
-                if (window.__diag) window.__diag(String(msg));
+                /* Network / offline galti sync bar me dikhti hai - laal debug box sirf asli code error ke liye */
+                var netErr = /failed to fetch|network|load failed|timeout|abort|offline|internet/i.test(String(msg));
+                if (window.__diag && !netErr) window.__diag(String(msg));
             } catch (e) {}
         }
         window.addEventListener('unhandledrejection', function (e) {
@@ -1036,6 +1187,23 @@
         /* =====================================================================
            NAVIGATION
            ===================================================================== */
+        /* Mobile: header sticky, par sirf Tabs wali line dikhe (title + filter upar chale jayein) */
+        function fitStickyNav() {
+            var sb = document.querySelector('.app-sidebar'), nav = document.querySelector('.app-sidebar .side-nav');
+            if (!sb || !nav) return;
+            /* Nav ki sidebar ke andar asli doori (stuck ho ya na ho, ye farak same rehta hai) */
+            var mob = window.matchMedia && window.matchMedia('(max-width: 767px)').matches;
+            /* Sirf tab jab sticky sach me laga ho - warna negative top header ko upar chhupa deta */
+            if (mob && /sticky/.test(getComputedStyle(sb).position)) sb.style.top = -Math.round(nav.getBoundingClientRect().top - sb.getBoundingClientRect().top) + 'px';
+            else sb.style.top = '';
+        }
+        window.addEventListener('resize', fitStickyNav);
+        window.addEventListener('orientationchange', function () { setTimeout(fitStickyNav, 300); });
+        document.addEventListener('DOMContentLoaded', fitStickyNav);
+        setTimeout(fitStickyNav, 500);
+        setTimeout(fitStickyNav, 2500); /* Tailwind / font der se aaye to dobara naap */
+        if (window.ResizeObserver) { try { new ResizeObserver(fitStickyNav).observe(document.querySelector('.app-sidebar')); } catch (e) {} }
+
         function switchTab(tabId) {
             document.querySelectorAll('[id^="view-"]').forEach(function (el) { el.classList.add('hidden'); });
             document.querySelectorAll('[id^="btn-"]').forEach(function (el) { el.classList.remove('bg-gray-800'); });
@@ -1061,17 +1229,39 @@
             if (tabId === 'stock') renderStock();
             if (tabId === 'dispatch') renderDispatch();
             if (tabId === 'transfer') renderTransfer();
+            if (tabId === 'production') renderTodayStrip();
+            renderDispResume();
         }
 
         /* =====================================================================
            NETWORK / SYNC STATUS
            ===================================================================== */
+        /* Admin kaam ke baad lock chhod kar data refresh (warna fetch isSaving par ruk jata hai) */
+        function syncAfterAdmin() { isSaving = false; refreshSaveButtons(); return fetchDataFromCloud(true); }
+        /* App aur server (Code.gs) ka version same hona chahiye - purana deploy ho to save band */
+        var API_VERSION = 'v9-barcode-2';
+        var backendMismatch = false, backendSeenVersion = '';
+        function checkApiVersion(res) {
+            if (!res || typeof res !== 'object') return;
+            backendSeenVersion = res.apiVersion || '(purana)';
+            var bad = res.apiVersion !== API_VERSION;
+            if (bad === backendMismatch) return;
+            backendMismatch = bad;
+            var el = gid('apiVersionAlert');
+            if (el) {
+                el.classList.toggle('hidden', !bad);
+                if (bad) gid('apiVersionInfo').textContent = 'Server: ' + backendSeenVersion + ' | App: ' + API_VERSION;
+            }
+            refreshSaveButtons();
+        }
         function refreshSaveButtons() {
-            var disable = !navigator.onLine || isSaving;
+            var disable = !navigator.onLine || isSaving || backendMismatch;
             document.querySelectorAll('.save-btn').forEach(function (b) {
                 b.disabled = disable;
-                b.title = !navigator.onLine ? 'Offline: Internet ke bina save nahi hoga' : '';
+                b.title = backendMismatch ? 'Backend update pending: Apps Script me naya Code.gs deploy karein' : (!navigator.onLine ? 'Offline: Internet ke bina save nahi hoga' : '');
             });
+            var pb = gid('prodSaveBtn');
+            if (pb) pb.disabled = backendMismatch;
         }
 
         function updateNetUI() {
@@ -1143,6 +1333,7 @@
         async function pullAll() {
             var response = await fetchWithTimeout(GOOGLE_SCRIPT_URL + '?action=getAll');
             var result = await response.json();
+            checkApiVersion(result);
             if (result.status !== 'success' || !Array.isArray(result.data)) throw new Error('Bad response');
             return result.data.slice().reverse().map(normalizeRecord);
         }
@@ -1215,7 +1406,7 @@
             if (!GOOGLE_SCRIPT_URL || isSyncing || isSaving) return false;
             if (!navigator.onLine) {
                 lastSyncFailed = true; renderLastSync();
-                if (!quiet) alert("Internet nahi hai. Data sync nahi ho sakta.");
+                if (!quiet) uiAlert("Internet nahi hai. Data sync nahi ho sakta.");
                 return false;
             }
             isSyncing = true; setSyncBusy(true);
@@ -1252,7 +1443,7 @@
                 gid('appModalTitle').textContent = opts.title || '';
                 gid('appModalMsg').textContent = opts.message || '';
                 gid('appModalErr').textContent = '';
-                input.type = opts.type === 'password' ? 'password' : (isNum ? 'number' : 'text');
+                input.type = opts.type === 'password' ? 'password' : (isNum ? 'number' : (opts.type === 'date' ? 'date' : 'text'));
                 input.inputMode = isNum ? 'numeric' : 'text';
                 input.value = opts.defaultValue != null ? opts.defaultValue : '';
                 input.placeholder = opts.placeholder || '';
@@ -1289,13 +1480,62 @@
                         }
                         finish(n);
                     } else {
-                        if (!String(v).length) { gid('appModalErr').textContent = 'Khali nahi chhod sakte'; return false; }
+                        if (!String(v).length && !opts.allowEmpty) { gid('appModalErr').textContent = 'Khali nahi chhod sakte'; return false; }
                         finish(v);
                     }
                     return false;
                 };
             });
         }
+        /* ---------- In-app Alert / Confirm (queue: ek ke baad ek) ----------
+           Native alert/confirm iPhone par "Suppress dialogs" dikhata hai; wo daba diya to aage ke
+           sab confirm chupchaap fail hote hain. Isliye app ka apna dialog. */
+        var uiQueue = [], uiBusy = false;
+        function uiDialogOpen() { return uiBusy || !gid('appModal').classList.contains('hidden'); }
+        function uiShowNext() {
+            if (uiBusy || !uiQueue.length) return;
+            uiBusy = true;
+            var it = uiQueue.shift(), el = gid('uiDialog');
+            var msg = String(it.msg == null ? '' : it.msg);
+            var title = it.title || (it.kind === 'confirm' ? 'Confirm' : (/^(✖|❌|error|network error|offline)/i.test(msg) ? '⚠ Dhyan dein' : 'Suchna'));
+            gid('uiDialogTitle').textContent = title;
+            gid('uiDialogMsg').textContent = msg;
+            gid('uiDialogOk').textContent = it.okText || 'OK';
+            gid('uiDialogCancel').textContent = it.cancelText || 'Cancel';
+            gid('uiDialogCancel').classList.toggle('hidden', it.kind !== 'confirm');
+            gid('uiDialogOk').className = 'flex-1 text-white py-3 rounded-lg font-black ' + (it.danger ? 'bg-red-600' : 'bg-blue-600');
+            el.classList.remove('hidden');
+            var done = function (v) {
+                el.classList.add('hidden');
+                gid('uiDialogOk').onclick = null; gid('uiDialogCancel').onclick = null; document.removeEventListener('keydown', onKey, true);
+                uiBusy = false;
+                try { it.resolve(v); } finally { setTimeout(uiShowNext, 0); }
+            };
+            var onKey = function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); done(true); }
+                else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); done(it.kind === 'confirm' ? false : true); }
+            };
+            gid('uiDialogOk').onclick = function () { done(true); };
+            gid('uiDialogCancel').onclick = function () { done(false); };
+            document.addEventListener('keydown', onKey, true);
+            try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
+            setTimeout(function () { try { gid('uiDialogOk').focus(); } catch (e) {} }, 30);
+        }
+        function uiAlert(msg, title) {
+            return new Promise(function (resolve) { uiQueue.push({ kind: 'alert', msg: msg, title: title, resolve: resolve }); uiShowNext(); });
+        }
+        /* opts: string (title) ya { title, okText, cancelText, danger } */
+        function uiConfirm(msg, opts) {
+            opts = typeof opts === 'string' ? { title: opts } : (opts || {});
+            return new Promise(function (resolve) {
+                uiQueue.push({ kind: 'confirm', msg: msg, title: opts.title, okText: opts.okText, cancelText: opts.cancelText, danger: opts.danger, resolve: resolve });
+                uiShowNext();
+            });
+        }
+        /* Purane sab uiAlert() bhi isi dialog me (code ke baad wali line turant chalti hai - sab jagah alert ke baad return hai) */
+        window.__nativeAlert = window.alert;
+        window.alert = function (m) { uiAlert(m); };
+
         function askPassword(message) {
             return askModal({ title: 'Admin Password', message: message || '', type: 'password', okText: 'Confirm' });
         }
@@ -1322,7 +1562,7 @@
             return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
         }
         function downloadCSV(fileName, headers, rows) {
-            if (!rows.length) return alert("Export ke liye koi row nahi hai.");
+            if (!rows.length) return uiAlert("Export ke liye koi row nahi hai.");
             var lines = [headers.map(csvCell).join(',')];
             rows.forEach(function (r) { lines.push(r.map(csvCell).join(',')); });
             var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -1340,7 +1580,7 @@
            ===================================================================== */
         function saveApiUrl() {
             var u = String(gid('apiUrlInput').value || '').trim();
-            if (!/^https:/.test(u) || u.indexOf('script.google') < 0) return alert("Sahi Apps Script link daalein (https se shuru, /exec par khatam).");
+            if (!/^https:/.test(u) || u.indexOf('script.google') < 0) return uiAlert("Sahi Apps Script link daalein (https se shuru, /exec par khatam).");
             try { localStorage.setItem(API_KEY_LS, u); } catch (e) {}
             location.reload();
         }
@@ -1357,10 +1597,10 @@
             document.querySelectorAll('.liveAppLink').forEach(function (b) { b.classList.toggle('hidden', !show); });
         }
         function openLiveApp() {
-            if (!serverConfig.liveAppUrl) return alert("Live camera app ka link set nahi hai (Script Properties me LIVE_APP_URL).");
+            if (!serverConfig.liveAppUrl) return uiAlert("Live camera app ka link set nahi hai (Script Properties me LIVE_APP_URL).");
             var url = serverConfig.liveAppUrl.split('#')[0] + '#api=' + encodeURIComponent(serverConfig.execUrl);
             var w = window.open(url, '_blank');
-            if (!w) { prompt("Ye link copy karke Chrome / Safari me kholein:", url); }
+            if (!w) { askModal({ title: 'Link copy karein', message: 'Ye link copy karke Chrome / Safari me kholein:', type: 'text', defaultValue: url, allowEmpty: true, okText: 'Theek hai' }); }
         }
 
 
@@ -1409,11 +1649,16 @@
             return has;
         }
 
-        function validateForm() {
-            if (!gid('entryPlant').value) { alert("SMART ERROR: Kripya pehle Plant select karein!"); return false; }
-            if (!gid('customerName').value.trim()) { alert("ERROR: Customer Name bharna zaroori hai!"); return false; }
-            if (!gid('productSize').value.trim()) { alert("ERROR: Product Size bharna zaroori hai!"); return false; }
-            if (!gid('creationDate').value) { alert("ERROR: Date bharna zaroori hai!"); return false; }
+        async function validateForm() {
+            if (!gid('entryPlant').value) { uiAlert("SMART ERROR: Kripya pehle Plant select karein!"); return false; }
+            if (!gid('customerName').value.trim()) { uiAlert("ERROR: Customer Name bharna zaroori hai!"); return false; }
+            if (!gid('productSize').value.trim()) { uiAlert("ERROR: Product Size bharna zaroori hai!"); return false; }
+            if (!gid('creationDate').value) { uiAlert("ERROR: Date bharna zaroori hai!"); return false; }
+            /* Spelling galti se naya customer / size na bane */
+            var cFix = await resolveName(gid('customerName').value.trim(), 'customer'); if (cFix === null) return false;
+            gid('customerName').value = cFix.toUpperCase();
+            var sFix = await resolveName(gid('productSize').value.trim(), 'size'); if (sFix === null) return false;
+            gid('productSize').value = sFix;
 
             var seen = {}, dups = [];
             var cards = document.querySelectorAll('.bag-card');
@@ -1427,17 +1672,17 @@
                 var p = parseInt(card.querySelector('.bag-pc').value, 10);
                 var t = parseFloat(card.querySelector('.bag-tare').value);
                 var label = no || '?';
-                if (isNaN(w) || w <= 0) { alert('ERROR: Bag ' + label + ' ka weight galat hai.'); card.querySelector('.bag-wt').focus(); return false; }
-                if (!no) { alert("ERROR: Kisi bag ka Bag Number khali hai."); noEl.focus(); return false; }
-                if (isNaN(p) || p <= 0) { alert('ERROR: Bag ' + label + ' ka Pcs galat/khali hai.'); card.querySelector('.bag-pc').focus(); return false; }
-                if (isNaN(t) || t < 0) { alert('ERROR: Bag ' + label + ' ka Tare khali/galat hai (tare nahi hai to 0 likhein).'); card.querySelector('.bag-tare').focus(); return false; }
-                if (t >= w) { alert('ERROR: Bag ' + label + ' me Tare (' + t + ') weight (' + w + ') se kam hona chahiye.'); card.querySelector('.bag-wt').focus(); return false; }
+                if (isNaN(w) || w <= 0) { uiAlert('ERROR: Bag ' + label + ' ka weight galat hai.'); card.querySelector('.bag-wt').focus(); return false; }
+                if (!no) { uiAlert("ERROR: Kisi bag ka Bag Number khali hai."); noEl.focus(); return false; }
+                if (isNaN(p) || p <= 0) { uiAlert('ERROR: Bag ' + label + ' ka Pcs galat/khali hai.'); card.querySelector('.bag-pc').focus(); return false; }
+                if (isNaN(t) || t < 0) { uiAlert('ERROR: Bag ' + label + ' ka Tare khali/galat hai (tare nahi hai to 0 likhein).'); card.querySelector('.bag-tare').focus(); return false; }
+                if (t >= w) { uiAlert('ERROR: Bag ' + label + ' me Tare (' + t + ') weight (' + w + ') se kam hona chahiye.'); card.querySelector('.bag-wt').focus(); return false; }
                 if (seen[no]) dups.push(no);
                 seen[no] = true;
             }
             var stats = calculateTotals();
-            if (stats.totalBags === 0) { alert("ERROR: Kam se kam ek bag dalna zaroori hai!"); return false; }
-            if (dups.length && !confirm("Warning: Ye Bag Number do baar aaye hain: " + Array.from(new Set(dups)).join(', ') + "\nKya phir bhi aage badhna hai?")) return false;
+            if (stats.totalBags === 0) { uiAlert("ERROR: Kam se kam ek bag dalna zaroori hai!"); return false; }
+            if (dups.length && !await uiConfirm("Warning: Ye Bag Number do baar aaye hain: " + Array.from(new Set(dups)).join(', ') + "\nKya phir bhi aage badhna hai?")) return false;
             return true;
         }
 
@@ -1484,14 +1729,21 @@
             handleFormChange();
         }
 
-        function updateMasterSettings() {
-            var std = gid('stdPcs').value, tare = gid('tarePerBag').value;
-            if (confirm("Apply this Standard Pcs & Tare to ALL bags below? (Custom tares will be overwritten)")) {
+        async function updateMasterSettings() {
+            var sp = gid('stdPcs'), tp = gid('tarePerBag');
+            var std = sp.value, tare = tp.value;
+            var prevStd = sp.dataset.prev != null ? sp.dataset.prev : sp.defaultValue;
+            var prevTare = tp.dataset.prev != null ? tp.dataset.prev : tp.defaultValue;
+            if (await uiConfirm("Ye Standard Pcs (" + std + ") aur Tare (" + tare + ") neeche ke SABHI bags par lagana hai? (Alag tare wale bags bhi badal jayenge)\nCancel = purani value wapas")) {
                 document.querySelectorAll('.bag-card').forEach(function (card) {
                     card.querySelector('.bag-pc').value = std;
                     card.querySelector('.bag-tare').value = tare;
                 });
+                sp.dataset.prev = std; tp.dataset.prev = tare;
                 handleFormChange();
+            } else {
+                /* Header ka tare aur bags ka tare alag na ho */
+                sp.value = prevStd; tp.value = prevTare;
             }
         }
 
@@ -1550,7 +1802,7 @@
             list.forEach(function (b) {
                 var extra = '';
                 if (b.p !== stdPcs) extra += ' [' + b.p + 'p]';
-                if (b.t !== masterTare) extra += ' (T:' + b.t + ')';
+                if (Math.abs(num(b.t) - num(masterTare)) > 0.0001) extra += ' (T:' + b.t + ')';
                 html.push('<div class="print-bag-item">(' + esc(b.no) + ') ' + b.w.toFixed(3) + ' <span style="font-size:9px; color:#555;">' + esc(extra) + '</span></div>');
             });
             gid('printBagsGrid').innerHTML = html.join('');
@@ -1569,6 +1821,7 @@
 
         function populatePrintDOM() {
             setPrintMode('');
+            applyPrintCompany();
             var stats = calculateTotals();
             gid('printPlantHeader').innerText = gid('entryPlant').value + ' PLANT';
             gid('printPackingNo').innerText = gid('packingNo').value;
@@ -1591,16 +1844,16 @@
                 }
             });
             renderPrintBags(list, stdPcs, masterTare);
-            gid('printGrossWt').innerText = stats.grossWt.toFixed(2);
+            gid('printGrossWt').innerText = r3(stats.grossWt).toFixed(3);
             gid('printTotalPcsHead').innerText = stats.totalPcs;
             renderPrintBreakdown(stats.pcsBreakdown);
             gid('printAvgWt').innerText = stats.avgWt.toFixed(4);
             gid('printTotalTare').innerText = stats.totalTare.toFixed(3);
-            gid('printNetWt').innerText = stats.netWt.toFixed(2);
+            gid('printNetWt').innerText = Math.max(0, r3(stats.grossWt) - r3(stats.totalTare)).toFixed(3);
         }
 
-        function handlePrintOnly() {
-            if (!validateForm()) return;
+        async function handlePrintOnly() {
+            if (!(await validateForm())) return;
             populatePrintDOM();
             /* Save nahi hui list ka print saaf DRAFT dikhe */
             if (!gid('recordId').value) gid('printPackingNo').innerText = gid('packingNo').value + ' (DRAFT - NOT SAVED)';
@@ -1608,24 +1861,26 @@
         }
 
         async function handleSaveAndPrint() {
-            if (!validateForm()) return;
-            var saved = await executeCloudSave();
-            if (saved) setTimeout(function () { window.print(); }, 300);
+            if (!(await validateForm())) return;
+            var saved = await executeCloudSave(true);
+            if (!saved) return;
+            /* Server ke jawab ke baad seedha print iPhone par block hota hai - isliye ek tap wala Print button */
+            if (await uiConfirm('✔ ' + lastSaveMsg, { title: 'Saved', okText: '🖨 Print', cancelText: 'Baad me' })) window.print();
         }
 
-        async function handleSaveOnly() { if (validateForm()) await executeCloudSave(); }
+        async function handleSaveOnly() { if (await validateForm()) await executeCloudSave(); }
 
 
         /* Record ke bag weights na ho to server se lao. iPhone par print/share tap ke saath hi chalta hai,
            isliye wahan pehli baar sirf data laate hain aur dobara tap karne ko kehte hain. */
         async function loadForAction(id, actionName) {
             var rec = appData.find(function (item) { return String(item.id) === String(id); });
-            if (!rec) { alert("Record nahi mila. Refresh karke dobara try karein."); return null; }
+            if (!rec) { uiAlert("Record nahi mila. Refresh karke dobara try karein."); return null; }
             if (rec.type === 'Manual' || (rec.bagsJson != null && rec.bagsJson !== '')) return { rec: rec, fresh: false };
-            if (!navigator.onLine) { alert("OFFLINE: Is list ke bag weights abhi phone me nahi hain. Internet aane par dobara try karein."); return null; }
+            if (!navigator.onLine) { uiAlert("OFFLINE: Is list ke bag weights abhi phone me nahi hain. Internet aane par dobara try karein."); return null; }
             showLoading('List ki detail aa rahi hai...');
             try { await ensureFullRecord(id); }
-            catch (e) { hideLoading(); alert("List ki detail nahi aayi: " + (e.message || e)); return null; }
+            catch (e) { hideLoading(); uiAlert("List ki detail nahi aayi: " + (e.message || e)); return null; }
             hideLoading();
             if (actionName && isIOS()) { showToast('Detail aa gayi. ' + actionName + ' ke liye button dobara dabayein.'); return null; }
             return { rec: rec, fresh: true };
@@ -1635,31 +1890,37 @@
             var got = await loadForAction(id, 'Print');
             if (!got) return;
             var record = got.rec;
-            if (record.type === 'Manual') return alert("Manual list ka print nahi hota, File kholein.");
+            if (record.type === 'Manual') return uiAlert("Manual list ka print nahi hota, File kholein.");
             setPrintMode('');
+            applyPrintCompany();
             var d = buildRecordData(record);
             gid('printPlantHeader').innerText = String(record.plant || '').toUpperCase() + ' PLANT';
             gid('printPackingNo').innerText = record.packingNo;
             gid('printSize').innerText = record.productSize || '-';
             gid('printCustomer').innerText = record.customerName || '-';
-            gid('printMasterTare').innerText = record.tareWeight || '0.000';
+            gid('printMasterTare').innerText = tareOr(record.tareWeight, '0.000');
             setPrintRef(record.refNo);
             gid('printProductRow').style.display = record.productName ? 'block' : 'none';
             gid('printProductName').innerText = record.productName || '';
             gid('printDate').innerText = fmtDate(record.creationDate);
             renderPrintBags(d.list, d.stdPcs, d.masterTare);
-            gid('printGrossWt').innerText = d.gross.toFixed(2);
+            gid('printGrossWt').innerText = r3(d.gross).toFixed(3);
             gid('printTotalPcsHead').innerText = record.totalPcs;
             renderPrintBreakdown(d.breakdown);
             gid('printAvgWt').innerText = d.avg.toFixed(4);
             gid('printTotalTare').innerText = d.totalTare.toFixed(3);
-            gid('printNetWt').innerText = num(record.netWeight).toFixed(2);
+            gid('printNetWt').innerText = d.netShow.toFixed(3);
             window.print();
         }
 
         /* =====================================================================
            PDF BUILDER + WHATSAPP SHARE
            ===================================================================== */
+        function r3(x) { return Math.round((Number(x) || 0) * 1000) / 1000; }
+        /* Tare 0 bhi sahi value hai - "|| 0.370" se 0 wala tare galti se 0.370 ban jata tha */
+        function tareOr(v, def) { return (v !== undefined && v !== null && String(v).trim() !== '' && !isNaN(parseFloat(v))) ? v : def; }
+        /* Master Pcs/Tare ki "pichhli value" (Cancel par wahi wapas aaye) */
+        function syncMasterPrev() { gid('stdPcs').dataset.prev = gid('stdPcs').value; gid('tarePerBag').dataset.prev = gid('tarePerBag').value; }
         function pdfClean(s) { return String(s == null ? '' : s).replace(/[^\x20-\x7E -ÿ]/g, '?'); }
 
         function buildRecordData(record) {
@@ -1681,8 +1942,10 @@
                 list.push({ no: no, w: w, p: p, t: t });
             });
             var net = num(record.netWeight);
+            /* Print par Gross - Tare = Net hamesha 3 decimal tak milna chahiye */
+            var netShow = list.length ? r3(r3(gross) - r3(totalTare)) : r3(net);
             var totalPcs = parseInt(record.totalPcs, 10) || 0;
-            return { list: list, stdPcs: stdPcs, masterTare: masterTare, gross: gross, totalTare: totalTare, breakdown: breakdown, net: net, totalPcs: totalPcs, avg: totalPcs > 0 ? net / totalPcs : 0 };
+            return { list: list, stdPcs: stdPcs, masterTare: masterTare, gross: gross, totalTare: totalTare, breakdown: breakdown, net: net, netShow: netShow, totalPcs: totalPcs, avg: totalPcs > 0 ? net / totalPcs : 0 };
         }
 
         function generatePackingPdf(record) {
@@ -1693,7 +1956,7 @@
             var y = M + 4;
 
             doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
-            doc.text('FLEXOCHEM VENTURES PVT LTD', W / 2, y, { align: 'center' }); y += 6;
+            if (printCompanyOn()) { doc.text('FLEXOCHEM VENTURES PVT LTD', W / 2, y, { align: 'center' }); y += 6; }
             var plantTxt = pdfClean(((record.plant || 'Vatva') + ' PLANT').toUpperCase());
             doc.setFontSize(10);
             var pw = doc.getTextWidth(plantTxt) + 8;
@@ -1774,7 +2037,7 @@
                 doc.setFont('helvetica', 'normal'); doc.text(val, M + lw, y);
                 y += 6;
             }
-            fLine('Total Gross Weight = ', d.gross.toFixed(2) + ' kg');
+            fLine('Total Gross Weight = ', r3(d.gross).toFixed(3) + ' kg');
             y += 1;
             doc.setFont('helvetica', 'bold'); doc.text('Total No. of piece = ' + d.totalPcs + ' Nos', M, y); y += 5.5;
             doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
@@ -1792,7 +2055,7 @@
             fLine('Total Tare weight = ', d.totalTare.toFixed(3) + ' kg');
             y += 1;
             doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
-            var netTxt = 'Total Net weight = ' + d.net.toFixed(2) + ' kg';
+            var netTxt = 'Total Net weight = ' + d.netShow.toFixed(3) + ' kg';
             doc.text(netTxt, M, y);
             doc.setLineWidth(0.4); doc.line(M, y + 1.5, M + doc.getTextWidth(netTxt), y + 1.5);
 
@@ -1815,13 +2078,13 @@
             var waBase = webUrl('wa.me/?text=');
 
             if (record.type === 'Manual') {
-                if (!record.fileUrl) return alert("Is record ki file ka link nahi mila.");
+                if (!record.fileUrl) return uiAlert("Is record ki file ka link nahi mila.");
                 var m = '*Flexochem Ventures Pvt Ltd*\nPacking List (Manual)\nCustomer: ' + record.customerName + '\nDate: ' + dt +
                         (record.refNo ? '\nRef/Remark: ' + record.refNo : '') + '\nFile: ' + record.fileUrl;
                 window.open(waBase + encodeURIComponent(m), '_blank');
                 return;
             }
-            if (!window.jspdf) return alert("PDF engine load nahi hua (internet check karke page refresh karein).");
+            if (!window.jspdf) return uiAlert("PDF engine load nahi hua (internet check karke page refresh karein).");
 
             var file;
             try {
@@ -1831,17 +2094,22 @@
                 file = new File([blob], fname, { type: 'application/pdf' });
             } catch (e) {
                 console.error(e); hideLoading();
-                return alert("PDF banane me error aaya.");
+                return uiAlert("PDF banane me error aaya.");
             }
             hideLoading();
 
-            var text = '*Flexochem Ventures Pvt Ltd*\nPacking List: ' + record.packingNo + '\nCustomer: ' + record.customerName + '\nDate: ' + dt +
+            var text = (printCompanyOn() ? '*Flexochem Ventures Pvt Ltd*\n' : '') + 'Packing List: ' + record.packingNo + '\nCustomer: ' + record.customerName + '\nDate: ' + dt +
                        '\nSize: ' + (record.productSize || '-') + (record.refNo ? '\nRef/Remark: ' + record.refNo : '') +
                        '\nTotal Pcs: ' + record.totalPcs + ' | Net Wt: ' + num(record.netWeight).toFixed(2) + ' kg';
 
+            await sharePdfFile(file, record.packingNo, text);
+        }
+
+        /* PDF ko WhatsApp par: phone share sheet, warna download + WhatsApp text */
+        async function sharePdfFile(file, title, text) {
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                try { await navigator.share({ files: [file], title: record.packingNo, text: text }); }
-                catch (e) { if (e && e.name !== 'AbortError') alert("Share nahi ho paya: " + (e.message || e)); }
+                try { await navigator.share({ files: [file], title: title, text: text }); }
+                catch (e) { if (e && e.name !== 'AbortError') uiAlert("Share nahi ho paya: " + (e.message || e)); }
                 return;
             }
             var url = URL.createObjectURL(file);
@@ -1849,18 +2117,19 @@
             a.href = url; a.download = file.name;
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-            window.open(waBase + encodeURIComponent(text), '_blank');
+            window.open(webUrl('wa.me/?text=') + encodeURIComponent(text), '_blank');
             showToast('PDF download ho gayi. WhatsApp me us PDF ko attach (📎) karke bhej dein.');
         }
 
         /* =====================================================================
            SAVE / EDIT / CLONE / DELETE
            ===================================================================== */
-        async function executeCloudSave() {
-            if (!GOOGLE_SCRIPT_URL) { alert("System Error: Server connection nahi hai."); return false; }
+        var lastSaveMsg = '';
+        async function executeCloudSave(silentSuccess) {
+            if (!GOOGLE_SCRIPT_URL) { uiAlert("System Error: Server connection nahi hai."); return false; }
             if (isSaving) return false;
             if (!navigator.onLine) {
-                alert("OFFLINE: Internet band hai. Data SAVE NAHI hua.\nInternet aane ke baad dobara Save karein. (Form me data safe hai)");
+                uiAlert("OFFLINE: Internet band hai. Data SAVE NAHI hua.\nInternet aane ke baad dobara Save karein. (Form me data safe hai)");
                 return false;
             }
             isSaving = true; refreshSaveButtons();
@@ -1871,7 +2140,7 @@
                 try { applyPulled(await pullAll()); }
                 catch (e) {
                     lastSyncFailed = true; renderLastSync();
-                    alert("Server se latest data nahi mil raha, isliye SAVE NAHI kiya gaya (duplicate se bachne ke liye).\nThodi der baad dobara try karein. Form me data safe hai.");
+                    uiAlert("Server se latest data nahi mil raha, isliye SAVE NAHI kiya gaya (duplicate se bachne ke liye).\nThodi der baad dobara try karein. Form me data safe hai.");
                     return false;
                 }
                 if (!isUpdate) {
@@ -1879,7 +2148,8 @@
                     var already = appData.find(function (i) { return String(i.id) === String(pendingCreateId); });
                     if (already) {
                         try { populatePrintDOM(); gid('printPackingNo').innerText = already.packingNo || ''; } catch (e) {}
-                        alert("Data Saved Successfully!\nPacking No: " + (already.packingNo || ''));
+                        lastSaveMsg = "Data Saved Successfully!\nPacking No: " + (already.packingNo || '');
+                        if (!silentSuccess) uiAlert(lastSaveMsg);
                         clearForm(); switchTab('history');
                         return true;
                     }
@@ -1916,7 +2186,7 @@
                 try { result = await postJSON(payload); }
                 catch (netErr) {
                     console.error(netErr);
-                    alert("Network Error: Save confirm nahi hua. Form me data safe hai.\nDobara 'Save' dabayein - system khud check karega ki pehle save hua tha ya nahi (duplicate nahi banega).");
+                    uiAlert("Network Error: Save confirm nahi hua. Form me data safe hai.\nDobara 'Save' dabayein - system khud check karega ki pehle save hua tha ya nahi (duplicate nahi banega).");
                     return false;
                 }
                 if (result.status === 'success') {
@@ -1924,23 +2194,24 @@
                     var serverRenum = savedNo !== finalNo;
                     if (serverRenum) gid('packingNo').value = savedNo;
                     try { populatePrintDOM(); } catch (e) {}
-                    alert("Data Saved Successfully!\nPacking No: " + savedNo + ((renumbered || serverRenum) ? "\n\n(Note: Kisi aur ne ye number le liya tha, isliye naya number mila: " + savedNo + ")" : ""));
+                    lastSaveMsg = "Data Saved Successfully!\nPacking No: " + savedNo + ((renumbered || serverRenum) ? "\n\n(Note: Kisi aur ne ye number le liya tha, isliye naya number mila: " + savedNo + ")" : "");
+                    if (!silentSuccess) uiAlert(lastSaveMsg);
                     clearForm(); switchTab('history');
                     isSaving = false; refreshSaveButtons();
                     fetchDataFromCloud(true);
                     return true;
                 }
-                alert("Error: " + (result.message || 'Unknown error') + "\nData save NAHI hua.");
+                uiAlert("Error: " + (result.message || 'Unknown error') + "\nData save NAHI hua.");
                 return false;
             } finally {
                 isSaving = false; refreshSaveButtons(); hideLoading();
             }
         }
 
-        function confirmReplaceForm(msg) {
-            if (gid('recordId').value) return confirm("Abhi Edit chal raha hai. Wo band karke aage badhein? (Badlav save nahi honge)");
+        async function confirmReplaceForm(msg) {
+            if (gid('recordId').value) return await uiConfirm("Abhi Edit chal raha hai. Wo band karke aage badhein? (Badlav save nahi honge)");
             var hasData = calculateTotals().totalBags > 0 || gid('customerName').value.trim();
-            return !hasData || confirm(msg || "Abhi ka bhara hua (unsaved) form hat jayega. Aage badhein?");
+            return !hasData || await uiConfirm(msg || "Abhi ka bhara hua (unsaved) form hat jayega. Aage badhein?");
         }
 
         function fillBagsFromRecord(record) {
@@ -1952,14 +2223,15 @@
             bags.forEach(function (b) { pc[b.pcs] = (pc[b.pcs] || 0) + 1; });
             Object.keys(pc).forEach(function (p) { if (pc[p] > mx) { mx = pc[p]; std = parseInt(p, 10); } });
             gid('stdPcs').value = std;
+            syncMasterPrev();
             return bags;
         }
 
         async function editRecord(id) {
             var record0 = appData.find(function (item) { return String(item.id) === String(id); });
-            if (!record0 || record0.type === 'Manual') return alert("Record not found or is Manual.");
-            if (record0.dispatchId) return alert("Barcode dispatch list edit nahi hoti.\nSahi tareeka: is list ko Delete karein (bags wapas stock me aa jayenge), Production Scan me bag sudharein, aur dispatch dobara karein.");
-            if (!gid('recordId').value && !confirmReplaceForm("Abhi ka bhara hua (unsaved) form hat jayega. Edit shuru karein?")) return;
+            if (!record0 || record0.type === 'Manual') return uiAlert("Record not found or is Manual.");
+            if (record0.dispatchId) return uiAlert("Barcode dispatch list edit nahi hoti.\nSahi tareeka: is list ko Delete karein (bags wapas stock me aa jayenge), Production Scan me bag sudharein, aur dispatch dobara karein.");
+            if (!gid('recordId').value && !(await confirmReplaceForm("Abhi ka bhara hua (unsaved) form hat jayega. Edit shuru karein?"))) return;
             var got = await loadForAction(id, '');
             if (!got) return;
             var record = got.rec;
@@ -1973,7 +2245,7 @@
             gid('productSize').value = record.productSize;
             gid('productName').value = record.productName || '';
             gid('refNo').value = record.refNo || '';
-            gid('tarePerBag').value = record.tareWeight || 0.370;
+            gid('tarePerBag').value = tareOr(record.tareWeight, 0.370);
 
             var bags = fillBagsFromRecord(record);
             if (!bags.length) addBags(10);
@@ -1984,7 +2256,7 @@
                 if (b.no !== undefined) c.querySelector('.bag-no').value = b.no;
                 c.querySelector('.bag-wt').value = b.weight;
                 c.querySelector('.bag-pc').value = b.pcs;
-                c.querySelector('.bag-tare').value = b.tare !== undefined ? b.tare : (record.tareWeight || 0.370);
+                c.querySelector('.bag-tare').value = tareOr(b.tare, tareOr(record.tareWeight, 0.370));
             });
             gid('editBannerNo').innerText = record.packingNo || '';
             gid('editBanner').classList.remove('hidden');
@@ -1996,7 +2268,7 @@
         async function cloneRecord(id) {
             var record0 = appData.find(function (item) { return String(item.id) === String(id); });
             if (!record0 || record0.type === 'Manual') return;
-            if (!confirmReplaceForm("Abhi ka form hat kar is list ki copy (naya Packing No) banegi. Aage badhein?")) return;
+            if (!(await confirmReplaceForm("Abhi ka form hat kar is list ki copy (naya Packing No) banegi. Aage badhein?"))) return;
             var got = await loadForAction(id, '');
             if (!got) return;
             var record = got.rec;
@@ -2006,7 +2278,7 @@
             gid('customerName').value = record.customerName || '';
             gid('productSize').value = record.productSize || '';
             gid('productName').value = record.productName || '';
-            gid('tarePerBag').value = record.tareWeight || 0.370;
+            gid('tarePerBag').value = tareOr(record.tareWeight, 0.370);
             fillBagsFromRecord(record);
             addBags(20);
             gid('creationDate').value = todayStr();
@@ -2016,26 +2288,30 @@
             showToast('Copy ban gayi: naya Packing No ' + gid('packingNo').value + '. Ab weights bharein.');
         }
 
-        function cancelEdit() {
-            if (!confirm("Edit cancel karke naya khali form kholein? (Badlav save nahi honge)")) return;
+        async function cancelEdit() {
+            if (!await uiConfirm("Edit cancel karke naya khali form kholein? (Badlav save nahi honge)")) return;
             clearForm();
         }
 
         async function deleteRecord(id) {
-            if (!GOOGLE_SCRIPT_URL) return;
-            if (!navigator.onLine) return alert("OFFLINE: Internet ke bina delete nahi ho sakta.");
-            var rec = appData.find(function (i) { return String(i.id) === String(id); });
-            var extra = (rec && rec.dispatchId) ? "\n\nYe barcode dispatch list hai: iske saare bags wapas STOCK me aa jayenge." : "";
-            var pwd = await askPassword('Record delete hoga: ' + ((rec && rec.packingNo) || 'Manual') + extra);
-            if (!pwd) return;
-            showLoading('Deleting...');
+            if (isSaving) return;
+            isSaving = true; refreshSaveButtons();
             try {
-                var result = await postJSON({ action: 'delete', id: String(id), password: pwd });
-                if (result && result.status !== 'success') alert("Delete Error: " + (result.message || ''));
-                else showToast('Record delete ho gaya.' + (result.released ? ' ' + result.released + ' bag wapas stock me.' : ''));
-            } catch (e) { alert("Network Error: Delete confirm nahi hua. Refresh karke check karein."); }
-            hideLoading();
-            fetchDataFromCloud(true);
+                if (!GOOGLE_SCRIPT_URL) return;
+                if (!navigator.onLine) return uiAlert("OFFLINE: Internet ke bina delete nahi ho sakta.");
+                var rec = appData.find(function (i) { return String(i.id) === String(id); });
+                var extra = (rec && rec.dispatchId) ? "\n\nYe barcode dispatch list hai: iske saare bags wapas STOCK me aa jayenge." : "";
+                var pwd = await askPassword('Record delete hoga: ' + ((rec && rec.packingNo) || 'Manual') + extra);
+                if (!pwd) return;
+                showLoading('Deleting...');
+                try {
+                    var result = await postJSON({ action: 'delete', id: String(id), password: pwd });
+                    if (result && result.status !== 'success') uiAlert("Delete Error: " + (result.message || ''));
+                    else showToast('Record delete ho gaya.' + (result.released ? ' ' + result.released + ' bag wapas stock me.' : ''));
+                } catch (e) { uiAlert("Network Error: Delete confirm nahi hua. Refresh karke check karein."); }
+                hideLoading();
+                syncAfterAdmin();
+            } finally { isSaving = false; refreshSaveButtons(); }
         }
 
         function clearForm() {
@@ -2051,6 +2327,7 @@
             if (gid('entryPlant').value) generatePackingNo();
             lsDel(LS.draft);
             calculateTotals();
+            syncMasterPrev();
         }
 
         /* =====================================================================
@@ -2111,7 +2388,7 @@
                 if (item.type === 'Manual') actions = waBtn + delBtn;
                 else {
                     var editBtn = item.dispatchId
-                        ? '<button class="text-gray-300 mr-3 cursor-not-allowed" title="Barcode dispatch list edit nahi hoti" onclick="editRecord(\'' + sid + '\')"><i class="fas fa-edit"></i></button>'
+                        ? '<button class="text-orange-500 mr-3" title="Barcode list: sirf Date / Ref No / Details sudhar sakte hain (bags nahi badalte)" onclick="editDispatchHeader(\'' + sid + '\')"><i class="fas fa-edit"></i></button>'
                         : '<button onclick="editRecord(\'' + sid + '\')" class="text-blue-500 mr-3" title="Edit"><i class="fas fa-edit"></i></button>';
                     actions = waBtn +
                         '<button onclick="printOldRecord(\'' + sid + '\')" class="text-green-600 mr-3" title="Print"><i class="fas fa-print"></i></button>' +
@@ -2151,18 +2428,20 @@
         }
 
         async function uploadManualList() {
-            if (!GOOGLE_SCRIPT_URL) return alert("System Error: Server connection nahi hai.");
-            if (!navigator.onLine) return alert("OFFLINE: Internet band hai. Upload nahi hua.");
+            if (!GOOGLE_SCRIPT_URL) return uiAlert("System Error: Server connection nahi hai.");
+            if (!navigator.onLine) return uiAlert("OFFLINE: Internet band hai. Upload nahi hua.");
             if (isSaving) return;
             var fileInput = gid('uploadFile');
             var cust = gid('uploadCustomer').value.trim().toUpperCase();
             var dt = gid('uploadDate').value;
             var plant = gid('uploadPlant').value;
             var refVal = gid('uploadRef').value.trim();
-            if (!plant) return alert("Pehle Plant select karein.");
-            if (!fileInput.files.length || !cust || !dt) return alert("File, Customer, aur Date bharna zaroori hai.");
+            if (!plant) return uiAlert("Pehle Plant select karein.");
+            if (!fileInput.files.length || !cust || !dt) return uiAlert("File, Customer, aur Date bharna zaroori hai.");
+            cust = await resolveName(cust, 'customer'); if (cust === null) return;
+            cust = cust.toUpperCase(); gid('uploadCustomer').value = cust;
             var file = fileInput.files[0];
-            if (file.size > 10 * 1024 * 1024) return alert("File 10MB se badi hai. Chhoti photo/PDF upload karein.");
+            if (file.size > 10 * 1024 * 1024) return uiAlert("File 10MB se badi hai. Chhoti photo/PDF upload karein.");
 
             var base64Data = await new Promise(function (ok, no) {
                 var reader = new FileReader();
@@ -2170,7 +2449,7 @@
                 reader.onload = function () { ok(String(reader.result).split(',')[1]); };
                 reader.readAsDataURL(file);
             }).catch(function () { return null; });
-            if (!base64Data) return alert("File read nahi ho payi.");
+            if (!base64Data) return uiAlert("File read nahi ho payi.");
 
             var cleanName = (cust + '_' + dt + '_' + plant).replace(/[^a-zA-Z0-9_-]/g, '_');
             var ext = file.name.split('.').pop();
@@ -2184,13 +2463,13 @@
             try {
                 var result = await postJSON(payload, 90000);
                 if (result.status === 'success') {
-                    alert("Manual List Drive me save ho gayi!");
+                    uiAlert("Manual List Drive me save ho gayi!");
                     gid('uploadCustomer').value = ''; gid('uploadRef').value = '';
                     gid('fileNameDisplay').innerText = ''; fileInput.value = '';
                     isSaving = false;
                     fetchDataFromCloud(true); switchTab('history');
-                } else alert("Error: " + result.message);
-            } catch (e) { alert("Upload confirm nahi hua. History me check karein, nahi dikhe to dobara upload karein."); }
+                } else uiAlert("Error: " + result.message);
+            } catch (e) { uiAlert("Upload confirm nahi hua. History me check karein, nahi dikhe to dobara upload karein."); }
             isSaving = false; refreshSaveButtons(); hideLoading();
         }
 
@@ -2219,7 +2498,7 @@
         function recoverDraft() {
             var draft = lsGet(LS.draft, null);
             if (!draft) return;
-            if (gid('recordId').value) { alert("Abhi Edit mode chal raha hai. Pehle edit cancel/save karein."); return; }
+            if (gid('recordId').value) { uiAlert("Abhi Edit mode chal raha hai. Pehle edit cancel/save karein."); return; }
             gid('entryPlant').value = draft.plant || '';
             if (draft.date) gid('creationDate').value = draft.date;
             if (draft.plant) onPlantSelect();
@@ -2228,7 +2507,8 @@
             gid('productName').value = draft.pname || '';
             gid('refNo').value = draft.ref || '';
             gid('stdPcs').value = draft.std || 50;
-            gid('tarePerBag').value = draft.tare || 0.370;
+            gid('tarePerBag').value = tareOr(draft.tare, 0.370);
+            syncMasterPrev();
             gid('bagsContainer').innerHTML = '';
             uniqueNodeId = 0;
             var bags = Array.isArray(draft.bags) ? draft.bags : [];
@@ -2248,6 +2528,28 @@
         }
 
         function discardDraft() { lsDel(LS.draft); gid('draftAlert').classList.add('hidden'); }
+
+        /* Barcode dispatch list: sirf header (Date / Ref No / Product Details) sudharna - bags aur weights nahi badalte */
+        async function editDispatchHeader(id) {
+            var rec = appData.find(function (i) { return String(i.id) === String(id); });
+            if (!rec || !rec.dispatchId) return;
+            if (!navigator.onLine) return uiAlert("OFFLINE: Internet ke bina update nahi hoga.");
+            var d = await askModal({ title: 'Date sudharein', message: rec.packingNo + '\nBags / weight nahi badlenge.', type: 'date', defaultValue: rec.creationDate ? moment(rec.creationDate).format('YYYY-MM-DD') : todayStr(), okText: 'Aage' });
+            if (d === null) return;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d))) return uiAlert("Date sahi nahi hai.");
+            var ref = await askModal({ title: 'Ref No / Remark', message: rec.packingNo, type: 'text', defaultValue: rec.refNo || '', allowEmpty: true, okText: 'Aage' });
+            if (ref === null) return;
+            var pn = await askModal({ title: 'Product Details', message: rec.packingNo, type: 'text', defaultValue: rec.productName || '', allowEmpty: true, okText: 'Save' });
+            if (pn === null) return;
+            showLoading('Update ho raha hai...');
+            try {
+                var res = await postJSON({ action: 'updateDispatchHeader', id: rec.id, creationDate: d, refNo: String(ref).trim(), productName: packProductName(pn, ref) });
+                hideLoading();
+                if (res.status !== 'success') return uiAlert("Update nahi hua: " + (res.message || ''));
+                showToast(rec.packingNo + ' update ho gayi.');
+            } catch (e) { hideLoading(); uiAlert("Network Error. Refresh karke check karein."); }
+            fetchDataFromCloud(true);
+        }
 
 
         /* =====================================================================
@@ -2308,6 +2610,7 @@
         async function pullBarcode() {
             var r = await fetchWithTimeout(GOOGLE_SCRIPT_URL + '?action=getBarcode');
             var res = await r.json();
+            checkApiVersion(res);
             if (res.status !== 'success') throw new Error(res.message || 'Barcode data nahi mila');
             return res;
         }
@@ -2360,6 +2663,23 @@
             refreshDatalists();
         }
 
+        /* Naye sync hue bag bhi phone ke cache me (offline reload par na khoyein) */
+        function saveBarcodeCache() {
+            try {
+                if (!bcLoaded) return;
+                if (!lsSet(LS.cacheBarcode, { jobs: bcJobs, bags: bcBags, transfers: bcTransfers, usedByJob: usedByJob, totalBags: Math.max(totalBagsServer || 0, bcBags.length) })) lsDel(LS.cacheBarcode);
+            } catch (e) { console.warn('cache', e); }
+        }
+        /* Jis bag ka weight abhi queue me pending hai (offline) */
+        function isQueued(n) { return getQ().some(function (i) { return +i.serial === +n; }); }
+        /* Camera ke saamne wahi galat sticker ho to 6 sec tak dobara beep nahi */
+        var lastErrScan = { n: 0, t: 0 };
+        function errCooldown(n) {
+            if (n && n === lastErrScan.n && Date.now() - lastErrScan.t < 6000) return true;
+            lastErrScan = { n: n || 0, t: Date.now() };
+            return false;
+        }
+
         function upsertLocalBag(b) {
             b.serial = parseInt(b.serial, 10);
             var i = bcBags.findIndex(function (x) { return x.serial === b.serial; });
@@ -2370,8 +2690,29 @@
         function isOpenSerial(job, n) { return !!job && !job.blank && job.openCount > 0 && n >= job.fromSerial + job.stdCount; }
 
         function isVisible(id) { return !gid(id).classList.contains('hidden'); }
+        /* Aaj ka production (Global Plant Filter ke hisaab se) - server ke bags + is phone ke pending naye bag */
+        function renderTodayStrip() {
+            if (!gid('todayBags')) return;
+            var gp = gid('globalPlantFilter').value, today = moment().format('YYYY-MM-DD');
+            var bags = 0, pcs = 0, net = 0, seen = {};
+            bcBags.forEach(function (b) {
+                if (!b.producedAt || moment(b.producedAt).format('YYYY-MM-DD') !== today) return;
+                if (gp !== 'All' && b.plant !== gp) return;
+                seen[b.serial] = 1; bags++; pcs += parseInt(b.pcs, 10) || 0; net += num(b.net);
+            });
+            getQ().forEach(function (q) {
+                if (q.mode !== 'new' || seen[q.serial]) return;
+                var j = jobMap[String(q.labelJobId)];
+                if (gp !== 'All' && j && j.plant !== gp) return;
+                bags++; pcs += parseInt(q.pcs, 10) || 0; net += num(q.weight) - num(q.tare);
+            });
+            gid('todayBags').textContent = bags; gid('todayPcs').textContent = pcs; gid('todayNet').textContent = net.toFixed(3);
+            gid('todayPlant').textContent = (gp === 'All' ? 'Sabhi plant' : gp + ' plant') + ' | ' + moment().format('DD/MM/YYYY');
+        }
         function refreshBarcodeViews() {
             loadDashboardData();
+            renderTodayStrip();
+            renderDispResume();
             if (isVisible('view-labels')) renderJobs();
             if (isVisible('view-stock')) renderStock();
             if (isVisible('view-dispatch')) renderDispatch();
@@ -2431,34 +2772,43 @@
         }
 
         async function createLabelJob() {
-            if (!GOOGLE_SCRIPT_URL) return alert("Server connection nahi hai.");
-            if (!navigator.onLine) return alert("OFFLINE: Sticker number server se milte hain, internet chahiye.");
+            if (!GOOGLE_SCRIPT_URL) return uiAlert("Server connection nahi hai.");
+            if (!navigator.onLine) return uiAlert("OFFLINE: Sticker number server se milte hain, internet chahiye.");
+            if (lblEditId) return saveLabelEdit();
             var blank = gid('lblBlank').checked;
             var plant = gid('lblPlant').value;
             var customerName = gid('lblCustomer').value.trim().toUpperCase();
             var productSize = gid('lblSize').value.trim();
+            if (!blank && customerName && productSize) {
+                customerName = await resolveName(customerName, 'customer');
+                if (customerName === null) return;
+                customerName = customerName.toUpperCase();
+                productSize = await resolveName(productSize, 'size');
+                if (productSize === null) return;
+                gid('lblCustomer').value = customerName; gid('lblSize').value = productSize;
+            }
             var stdPcs = parseInt(gid('lblPcs').value, 10);
             var stdTare = parseFloat(gid('lblTare').value);
             var count = Math.max(0, parseInt(gid('lblCount').value, 10) || 0);
             var openCount = blank ? 0 : Math.max(0, parseInt(gid('lblOpenCount').value, 10) || 0);
             var total = count + openCount;
-            if (!plant) return alert("Plant select karein.");
+            if (!plant) return uiAlert("Plant select karein.");
             if (!blank) {
-                if (!customerName) return alert("Customer Name bharein.");
-                if (!productSize) return alert("Size bharein.");
-                if (count > 0 && (isNaN(stdPcs) || stdPcs <= 0)) return alert("Pcs/Bag sahi bharein.");
-                if (isNaN(stdTare) || stdTare < 0) return alert("Tare sahi bharein (nahi hai to 0).");
+                if (!customerName) return uiAlert("Customer Name bharein.");
+                if (!productSize) return uiAlert("Size bharein.");
+                if (count > 0 && (isNaN(stdPcs) || stdPcs <= 0)) return uiAlert("Pcs/Bag sahi bharein.");
+                if (isNaN(stdTare) || stdTare < 0) return uiAlert("Tare sahi bharein (nahi hai to 0).");
             }
-            if (total < 1 || total > 2000) return alert("Kul sticker 1 se 2000 tak.");
+            if (total < 1 || total > 2000) return uiAlert("Kul sticker 1 se 2000 tak.");
             var stickerSize = gid('lblStickerSize').value === 'small' ? 'small' : 'big';
             var hide = getHideFields();
             if (hide.indexOf('barcode') >= 0 && hide.indexOf('number') >= 0 &&
-                !confirm("⚠ Barcode aur Number dono chhupe hain - ye sticker scan bhi nahi hoga aur number type bhi nahi ho payega.\nPhir bhi banana hai?")) return;
+                !await uiConfirm("⚠ Barcode aur Number dono chhupe hain - ye sticker scan bhi nahi hoga aur number type bhi nahi ho payega.\nPhir bhi banana hai?")) return;
             var perPage = stickerSize === 'big' ? 21 : 40;
             var sheets = Math.ceil(total / perPage);
             var what = blank ? ' (KHALI sticker)' : ' for ' + customerName + ' | ' + productSize + (openCount ? '\n' + count + ' fixed (' + stdPcs + ' pcs) + ' + openCount + ' Open-Qty (Pcs khali)' : '');
             what += '\nSize: ' + (stickerSize === 'big' ? 'Bada (21/A4)' : 'Chhota (40/A4)') + (hide.length ? '\nNahi chhapega: ' + hide.map(function (k) { return HIDE_LABELS[k]; }).join(', ') : '');
-            if (!confirm(total + ' sticker (' + sheets + ' A4 sheet) ke naye number banenge' + what + '.\nAage badhein?')) return;
+            if (!await uiConfirm(total + ' sticker (' + sheets + ' A4 sheet) ke naye number banenge' + what + '.\nAage badhein?')) return;
 
             isSaving = true; refreshSaveButtons(); showLoading('Sticker number ban rahe hain...');
             try {
@@ -2475,43 +2825,50 @@
                 bcJobs.push(j); jobMap[String(j.id)] = j;
                 renderJobs();
                 hideLoading();
-                showToast('Number ' + fmtSerial(j.fromSerial) + ' se ' + fmtSerial(j.toSerial) + ' tak bane. Print na khule to neeche list me "All" dabayein.');
                 gid('lblOpenCount').value = 0; updateLabelTotal();
-                printLabels(j);
+                /* Server ke jawab ke baad seedha print iPhone par block ho sakta hai - ek tap */
+                isSaving = false; refreshSaveButtons();
+                if (await uiConfirm('✔ Number ' + fmtSerial(j.fromSerial) + ' se ' + fmtSerial(j.toSerial) + ' tak ban gaye.', { title: 'Sticker taiyaar', okText: '🖨 Print', cancelText: 'Baad me' })) printLabels(j);
+                else showToast('Baad me "Sticker Jobs" list me "All" se print kar sakte hain.');
             } catch (e) {
                 console.error(e);
-                alert("Sticker job nahi bana: " + (e.message || e) + "\n(Network error ho to Refresh karke Sticker Jobs list check karein, double na banayein.)");
+                uiAlert("Sticker job nahi bana: " + (e.message || e) + "\n(Network error ho to Refresh karke Sticker Jobs list check karein, double na banayein.)");
             } finally { isSaving = false; refreshSaveButtons(); hideLoading(); }
         }
 
-        /* Purane job me baad me extra Open-Qty sticker */
-        async function addExtraStickers(jobId) {
-            var parent = jobMap[String(jobId)];
+        /* Bane hue job me aur sticker: kind 'fixed' = wahi Pcs wale, 'open' = Open-Qty (Pcs khali). Usi job parivaar me judte hain. */
+        function topJob(j) { return (j && j.parentJobId && jobMap[String(j.parentJobId)]) ? jobMap[String(j.parentJobId)] : j; }
+        async function addMoreStickers(jobId, kind) {
+            var parent = topJob(jobMap[String(jobId)]);
             if (!parent || parent.blank) return;
-            if (!navigator.onLine) return alert("OFFLINE: Sticker number server se milte hain, internet chahiye.");
+            if (!navigator.onLine) return uiAlert("OFFLINE: Sticker number server se milte hain, internet chahiye.");
+            var fixed = kind === 'fixed';
             var n = await askModal({
-                title: '+ Extra Open-Qty Sticker',
-                message: parent.customerName + ' | ' + parent.productSize + '\nKitne extra open-qty sticker chahiye? (Customer & Size wahi rahega, Pcs khali chhapega)',
-                type: 'number', defaultValue: 1, min: 1, max: 100, okText: 'Banayein & Print'
+                title: fixed ? '+ Aur Sticker (same product)' : '+ Extra Open-Qty Sticker',
+                message: parent.customerName + ' | ' + parent.productSize + '\n' + (fixed
+                    ? 'Kitne aur sticker chahiye? (' + parent.stdPcs + ' PCS wale, isi job me judenge - naya product nahi banega)'
+                    : 'Kitne extra open-qty sticker chahiye? (Customer & Size wahi rahega, Pcs khali chhapega)'),
+                type: 'number', defaultValue: fixed ? 40 : 1, min: 1, max: fixed ? 2000 : 100, okText: 'Banayein & Print'
             });
             if (!n) return;
-            showLoading('Extra sticker ban rahe hain...');
+            showLoading('Sticker ban rahe hain...');
             try {
-                var res = await postJSON({ action: 'addExtraStickers', parentJobId: parent.id, extraCount: n });
+                var res = await postJSON({ action: 'addExtraStickers', parentJobId: parent.id, extraCount: n, kind: fixed ? 'fixed' : 'open' });
                 if (res.status !== 'success') throw new Error(res.message || 'Error');
-                var j = normJob(res.job);
-                bcJobs.push(j); jobMap[String(j.id)] = j;
+                var nj = normJob(res.job);
+                bcJobs.push(nj); jobMap[String(nj.id)] = nj;
                 renderJobs();
                 hideLoading();
-                showToast(n + ' extra sticker bane: ' + fmtSerial(j.fromSerial) + ' - ' + fmtSerial(j.toSerial));
-                printLabels(j);
+                if (await uiConfirm('✔ ' + n + ' sticker bane: ' + fmtSerial(nj.fromSerial) + ' - ' + fmtSerial(nj.toSerial), { title: 'Sticker taiyaar', okText: '🖨 Print', cancelText: 'Baad me' })) printLabels(nj);
+                else showToast('Baad me "Sticker Jobs" list me "All" se print kar sakte hain.');
             } catch (e) {
                 hideLoading();
-                alert("Extra sticker nahi bane: " + (e.message || e));
+                uiAlert("Sticker nahi bane: " + (e.message || e));
             }
         }
+        function addExtraStickers(jobId) { return addMoreStickers(jobId, 'open'); }
 
-        /* Sticker: job ki "hide" setting ke hisaab se (Company / Size / Pcs / Instruction / Barcode / Number) */
+
         function labelHTML(job, serial) {
             var h = job.hide || {};
             var parts = [];
@@ -2552,11 +2909,11 @@
         async function reprintRange(jobId) {
             var j = jobMap[String(jobId)];
             if (!j) return;
-            var inp = prompt('Kaun se number reprint karne hain?\n(' + fmtSerial(j.fromSerial) + ' se ' + fmtSerial(j.toSerial) + ' ke beech)\nEk number: 123   |   Range: 120-135', '');
+            var inp = await askModal({ title: 'Sticker Reprint', message: 'Kaun se number reprint karne hain?\n(' + fmtSerial(j.fromSerial) + ' se ' + fmtSerial(j.toSerial) + ' ke beech)\nEk number: 123   |   Range: 120-135', type: 'text', placeholder: '120-135', okText: 'Print' });
             if (!inp) return;
             var parts = inp.split('-').map(function (s) { return parseCode(s); });
             var a = parts[0], b = parts.length > 1 ? parts[1] : parts[0];
-            if (!a || !b || a > b || a < j.fromSerial || b > j.toSerial) return alert("Number is job ki range me nahi hai.");
+            if (!a || !b || a > b || a < j.fromSerial || b > j.toSerial) return uiAlert("Number is job ki range me nahi hai.");
             printLabels(j, a, b);
         }
 
@@ -2574,12 +2931,16 @@
                 var jid = esc(j.id);
                 var total = j.toSerial - j.fromSerial + 1;
                 var cust = j.blank ? '<span class="text-gray-500">KHALI STICKER</span>' : esc(j.customerName);
-                if (j.parentJobId) cust += ' <span class="text-[10px] bg-orange-100 text-orange-800 px-1 rounded">EXTRA</span>';
+                if (j.parentJobId) cust += j.openCount ? ' <span class="text-[10px] bg-orange-100 text-orange-800 px-1 rounded">+EXTRA</span>' : ' <span class="text-[10px] bg-blue-100 text-blue-800 px-1 rounded">+AUR</span>';
                 var nums = fmtSerial(j.fromSerial) + ' - ' + fmtSerial(j.toSerial);
                 if (!j.blank && j.openCount) nums += '<div class="text-[10px] text-orange-700 font-bold">' + j.stdCount + ' fixed + ' + j.openCount + ' open</div>';
                 var hiddenList = Object.keys(j.hide || {}).map(function (k) { return HIDE_LABELS[k] || k; });
                 nums += '<div class="text-[10px] text-gray-500">' + (j.stickerSize === 'big' ? 'Bada 21/A4' : 'Chhota 40/A4') + (hiddenList.length ? ' · Hide: ' + esc(hiddenList.join(', ')) : '') + '</div>';
-                var extraBtn = j.blank ? '' : '<button onclick="addExtraStickers(\'' + jid + '\')" class="text-orange-700 font-bold ml-2" title="Extra open-qty sticker">+ Extra</button>';
+                var extraBtn = (j.blank ? '' :
+                    '<button onclick="addMoreStickers(\'' + jid + '\', \'fixed\')" class="text-blue-700 font-bold ml-2" title="Isi product ke aur sticker">+ Aur</button>' +
+                    '<button onclick="addMoreStickers(\'' + jid + '\', \'open\')" class="text-orange-700 font-bold ml-2" title="Extra open-qty sticker">+ Extra</button>' +
+                    '<button onclick="sameAgain(\'' + jid + '\')" class="text-green-700 font-bold ml-2" title="Isi detail se naya sticker job (form bhar dega)">Same +</button>');
+                extraBtn += '<button onclick="startLabelEdit(\'' + jid + '\')" class="text-blue-700 font-bold ml-2" title="Galti sudharein (Admin)"><i class="fas fa-pen"></i> Edit</button>';
                 return '<tr class="border-b">' +
                     '<td class="p-2">' + fmtDate(j.createdAt) + '</td>' +
                     '<td class="p-2">' + esc(j.plant) + '</td>' +
@@ -2633,23 +2994,23 @@
             prodCurrent = { serial: n, mode: mode, labelJob: labelJob, existing: existing, openQty: openQty };
             gid('prodNo').textContent = fmtSerial(n);
             var badge = gid('prodModeBadge');
-            badge.textContent = mode === 'new' ? 'NAYA BAG' : 'PEHLE SE ENTRY HAI - UPDATE';
+            badge.textContent = mode === 'new' ? 'NAYA BAG' : 'PEHLE SE SAVED HAI';
+            gid('prodSaveBtn').innerHTML = mode === 'new' ? '<i class="fas fa-check mr-1"></i> Save Bag' : '<i class="fas fa-pen mr-1"></i> Correction Save';
             badge.className = 'text-xs font-bold px-2 py-1 rounded ' + (mode === 'new' ? 'bg-green-600 text-white' : 'bg-yellow-400 text-black');
             gid('prodOpenBadge').classList.toggle('hidden', !openQty);
 
-            /* Khali (blank) sticker: product chunna padega. Open-Qty sticker: job khud bind hota hai */
-            var pickWrap = gid('prodJobPickWrap'), pick = gid('prodJobPick');
-            if (labelJob.blank) {
-                var jobs = productJobsFor(labelJob.plant);
-                if (!jobs.length) return fail('❌ Khali sticker hai, par is plant ka koi product sticker job nahi mila.');
-                pick.innerHTML = jobs.map(function (j) {
-                    return '<option value="' + esc(j.id) + '">' + esc(j.customerName) + ' | ' + esc(j.productSize) + ' | ' + esc(j.stdPcs) + ' pcs (' + moment(j.createdAt).format('DD/MM') + ')</option>';
-                }).join('');
-                var last = lsGet(LS.prefs, {}).lastJob;
-                var pre = existing ? existing.jobId : last;
-                if (pre && jobs.some(function (j) { return String(j.id) === String(pre); })) pick.value = String(pre);
-                pickWrap.classList.remove('hidden');
-            } else pickWrap.classList.add('hidden');
+            /* Khali (blank) sticker: product chunna padega. Galat roll ka sticker: "Product badlein" se sahi product */
+            var overridden = !labelJob.blank && existing && existing.jobId && String(existing.jobId) !== String(labelJob.id);
+            prodCurrent.pickMode = labelJob.blank || overridden;
+            if (labelJob.blank && !productJobsFor(existing ? existing.plant : labelJob.plant).length) return fail('❌ Khali sticker hai, par is plant ka koi product sticker job nahi mila.');
+            gid('prodChangeLink').classList.toggle('hidden', labelJob.blank || overridden);
+            if (prodCurrent.pickMode) {
+                var pre = existing ? existing.jobId : lsGet(LS.prefs, {}).lastJob;
+                fillProdPicker(labelJob, pre);
+            } else {
+                gid('prodJobPickWrap').classList.add('hidden');
+                gid('prodPickNote').classList.add('hidden');
+            }
 
             var job = currentProdJob();
             gid('prodWt').value = existing ? existing.gross : '';
@@ -2657,9 +3018,8 @@
             gid('prodTare').value = existing ? existing.tare : (job.stdTare === '' ? '' : job.stdTare);
             renderProdInfo();
             updateProdNet();
-            gid('prodSaveBtn').innerHTML = mode === 'new' ? '<i class="fas fa-check mr-1"></i> Save' : '<i class="fas fa-pen mr-1"></i> Update';
             gid('prodCard').classList.remove('hidden');
-            if (mode === 'update') prodMsg('info', 'Bag ' + fmtSerial(n) + ' pehle se stock me hai (Gross ' + existing.gross + ' kg). Galti sudharni ho to badal kar Update dabayein.');
+            if (mode === 'update') prodMsg('info', '✔ Bag ' + fmtSerial(n) + ' PEHLE SE SAVED hai (' + num(existing.gross).toFixed(3) + ' kg, ' + existing.pcs + ' pcs). Kuch karna nahi hai, agla bag scan karein. Sirf weight/pcs galat ho to badal kar "Correction Save" dabayein.');
             else if (openQty) prodMsg('info', 'Open-Qty sticker: bag me jitne pcs hain wo daalein (sticker par pen se likhe pcs).');
             else gid('prodMsg').classList.add('hidden');
             beep(true);
@@ -2676,12 +3036,53 @@
 
         function currentProdJob() {
             if (!prodCurrent) return null;
-            if (prodCurrent.labelJob.blank) return jobMap[gid('prodJobPick').value] || null;
+            if (prodCurrent.pickMode) return jobMap[gid('prodJobPick').value] || null;
             return prodCurrent.labelJob;
+        }
+
+        /* Product list (isi plant ke) - sticker wala product sabse upar */
+        function fillProdPicker(labelJob, preselectId) {
+            /* Transfer hua bag: uske ABHI ke plant ke product dikhao */
+            var plantNow = (prodCurrent && prodCurrent.existing) ? prodCurrent.existing.plant : labelJob.plant;
+            var jobs = productJobsFor(plantNow).filter(function (j) { return !j.parentJobId; });
+            if (!labelJob.blank && !jobs.some(function (j) { return String(j.id) === String(labelJob.id); })) jobs.unshift(labelJob);
+            if (!labelJob.blank) {
+                jobs = jobs.filter(function (j) { return String(j.id) !== String(labelJob.id); });
+                jobs.unshift(labelJob);
+            }
+            var sel = gid('prodJobPick');
+            sel.innerHTML = jobs.map(function (j) {
+                var tag = (!labelJob.blank && String(j.id) === String(labelJob.id)) ? ' (sticker wala)' : '';
+                return '<option value="' + esc(j.id) + '">' + esc(j.customerName) + ' | ' + esc(j.productSize) + ' | ' + esc(j.stdPcs) + ' pcs' + tag + '</option>';
+            }).join('');
+            if (preselectId && jobMap[String(preselectId)] && !jobs.some(function (j) { return String(j.id) === String(preselectId); })) {
+                var pj = jobMap[String(preselectId)];
+                sel.insertAdjacentHTML('beforeend', '<option value="' + esc(pj.id) + '">' + esc(pj.customerName) + ' | ' + esc(pj.productSize) + ' | ' + esc(pj.stdPcs) + ' pcs</option>');
+            }
+            if (preselectId && sel.querySelector('option[value="' + String(preselectId).replace(/"/g, '') + '"]')) sel.value = String(preselectId);
+            gid('prodPickLabel').textContent = labelJob.blank ? 'Khali sticker hai — ye bag kis product ka hai? *' : 'Ye bag asal me kis product ka hai? *';
+            gid('prodJobPickWrap').classList.remove('hidden');
+            updateProdPickNote();
+        }
+        function updateProdPickNote() {
+            var show = !!(prodCurrent && !prodCurrent.labelJob.blank && gid('prodJobPick').value !== String(prodCurrent.labelJob.id));
+            gid('prodPickNote').classList.toggle('hidden', !show);
+        }
+        /* "Galat roll ka sticker laga hai? Product badlein" */
+        function prodShowPicker() {
+            if (!prodCurrent || prodCurrent.labelJob.blank) return;
+            prodCurrent.pickMode = true;
+            fillProdPicker(prodCurrent.labelJob, prodCurrent.labelJob.id);
+            gid('prodChangeLink').classList.add('hidden');
+            gid('prodJobPick').focus();
         }
         function onProdJobPick() {
             var j = currentProdJob();
-            if (j && !prodCurrent.existing) gid('prodTare').value = j.stdTare;
+            if (j && !prodCurrent.existing) {
+                gid('prodTare').value = j.stdTare;
+                if (!prodCurrent.labelJob.blank && !prodCurrent.openQty) gid('prodPcs').value = j.stdPcs;
+            }
+            updateProdPickNote();
             renderProdInfo(); updateProdNet();
         }
         function renderProdInfo() {
@@ -2703,36 +3104,63 @@
             prodCurrent = null;
             gid('prodCard').classList.add('hidden');
             gid('prodOpenBadge').classList.add('hidden');
+            gid('prodChangeLink').classList.add('hidden');
+            gid('prodPickNote').classList.add('hidden');
             if (!keepMsg) gid('prodMsg').classList.add('hidden');
             var i = gid('prodCode'); i.value = ''; i.focus();
         }
 
-        function prodSave() {
+        /* Do baar Enter / Save daba diya (dialog ke peeche) to bag do baar save na ho */
+        var prodSaving = false;
+        async function prodSave() {
+            if (prodSaving) return;
+            prodSaving = true;
+            try { await prodSaveInner(); } finally { prodSaving = false; }
+        }
+        async function prodSaveInner() {
             if (!prodCurrent) return;
             var job = currentProdJob();
-            if (!job) return alert("Product chunein.");
+            if (!job) return uiAlert("Product chunein.");
             var w = parseFloat(gid('prodWt').value);
             var pRaw = String(gid('prodPcs').value).trim();
             var p = parseInt(pRaw, 10);
             var tRaw = gid('prodTare').value;
             var t = tRaw === '' ? 0 : parseFloat(tRaw);
-            if (isNaN(w) || w <= 0) { alert("Gross Weight sahi daalein."); return gid('prodWt').focus(); }
-            if (!/^\d+$/.test(pRaw) || isNaN(p) || p <= 0) { alert(prodCurrent.openQty ? "OPEN-QTY bag: Pcs daalna zaroori hai (bag me kitne pcs hain)." : "Pcs sahi daalein."); return gid('prodPcs').focus(); }
-            if (isNaN(t) || t < 0) { alert("Tare sahi daalein (nahi hai to 0)."); return gid('prodTare').focus(); }
-            if (t >= w) { alert('Tare (' + t + ') weight (' + w + ') se kam hona chahiye.'); return gid('prodWt').focus(); }
-            if (w > 200 && !confirm('Weight ' + w + ' kg bahut zyada lag raha hai. Sahi hai?')) return;
+            if (isNaN(w) || w <= 0) { uiAlert("Gross Weight sahi daalein."); return gid('prodWt').focus(); }
+            if (!/^\d+$/.test(pRaw) || isNaN(p) || p <= 0) { uiAlert(prodCurrent.openQty ? "OPEN-QTY bag: Pcs daalna zaroori hai (bag me kitne pcs hain)." : "Pcs sahi daalein."); return gid('prodPcs').focus(); }
+            if (isNaN(t) || t < 0) { uiAlert("Tare sahi daalein (nahi hai to 0)."); return gid('prodTare').focus(); }
+            if (t >= w) { uiAlert('Tare (' + t + ') weight (' + w + ') se kam hona chahiye.'); return gid('prodWt').focus(); }
+            if (w > 200 && !await uiConfirm('Weight ' + w + ' kg bahut zyada lag raha hai. Sahi hai?')) return;
+            /* Per-piece weight check: isi job ke 3+ stock bag se avg wt/pc nikal kar */
+            var peers = bcBags.filter(function (b) { return b.status === 'InStock' && String(b.jobId) === String(job.id) && b.serial !== prodCurrent.serial && num(b.net) > 0 && +b.pcs > 0; });
+            if (peers.length >= 3) {
+                var avg = peers.reduce(function (sm, b) { return sm + num(b.net) / +b.pcs; }, 0) / peers.length;
+                var mine = (w - t) / p;
+                if (avg > 0 && Math.abs(mine - avg) / avg > 0.25 &&
+                    !await uiConfirm('⚠ Weight Alert: Is bag ka avg wt/pc normal se kaafi alag hai (decimal galti to nahi?).\n\nIs bag: ' + (mine * 1000).toFixed(1) + ' g/pc\nNormal (' + peers.length + ' bag ka avg): ' + (avg * 1000).toFixed(1) + ' g/pc\n\nSave karein?')) return gid('prodWt').focus();
+            }
+            /* Pehle se entered bag: bina poochhe purana weight nahi badlega */
+            var ex = prodCurrent.existing;
+            if (prodCurrent.mode === 'update' && ex) {
+                var same = Math.abs(num(ex.gross) - w) < 0.0005 && +ex.pcs === p && Math.abs(num(ex.tare) - t) < 0.0005 && String(ex.jobId) === String(job.id);
+                if (same) { prodCancel(); prodMsg('ok', 'Bag ' + fmtSerial(prodCurrent ? prodCurrent.serial : ex.serial) + ' pehle se SAVED hai. Kuch badla nahi. Agla bag scan karein.'); return; }
+                if (!await uiConfirm('⚠ Bag ' + fmtSerial(ex.serial) + ' pehle se SAVED hai.\n\nPurana: ' + num(ex.gross).toFixed(3) + ' kg, ' + ex.pcs + ' pcs, tare ' + num(ex.tare).toFixed(3) +
+                    '\nNaya:   ' + w.toFixed(3) + ' kg, ' + p + ' pcs, tare ' + t.toFixed(3) + '\n\nPurani entry badal dein (correction)?\nCancel = kuch nahi badlega')) return;
+            }
 
             var item = {
                 clientId: 'c' + Date.now() + Math.random().toString(36).slice(2, 8),
                 serial: prodCurrent.serial, labelJobId: prodCurrent.labelJob.id, jobId: job.id,
                 weight: w, pcs: p, tare: t, mode: prodCurrent.mode, at: new Date().toISOString()
             };
-            var q = getQ(); q.push(item); setQ(q);
+            var q = getQ(); q.push(item); setQ(q); renderTodayStrip();
             if (prodCurrent.labelJob.blank) { var pr = lsGet(LS.prefs, {}); pr.lastJob = job.id; lsSet(LS.prefs, pr); }
+            var wrongRoll = !prodCurrent.labelJob.blank && String(job.id) !== String(prodCurrent.labelJob.id);
             addRecent({ clientId: item.clientId, serial: item.serial, customer: job.customerName, size: job.productSize, weight: w, pcs: p, tare: t, mode: item.mode, status: 'pending', at: item.at });
             var savedNo = fmtSerial(prodCurrent.serial);
             prodCancel();
-            prodMsg('ok', '✔ Bag ' + savedNo + ': ' + w.toFixed(3) + ' kg, ' + p + ' pcs ' + (item.mode === 'new' ? 'save' : 'update') + ' (server par ja raha hai). Agla bag scan karein.');
+            prodMsg('ok', '✔ Bag ' + savedNo + ': ' + w.toFixed(3) + ' kg, ' + p + ' pcs ' + (item.mode === 'new' ? 'save' : 'update') + ' (server par ja raha hai). Agla bag scan karein.' +
+                (wrongRoll ? '  ⚠ Is bag ka sahi sticker: Stock > Bag lookup ' + savedNo + ' > "Sticker dobara print".' : ''));
             beep(true);
             processQueue();
             if (gid('prodAutoCam').checked) setTimeout(function () { openScanner('prod'); }, 400);
@@ -2747,19 +3175,18 @@
         }
         function renderRecent() {
             var list = lsGet(LS.recent, []);
-            if (!list.length) { gid('recentTableBody').innerHTML = '<tr><td colspan="7" class="p-3 text-gray-500">Abhi koi entry nahi.</td></tr>'; return; }
+            if (!list.length) { gid('recentTableBody').innerHTML = '<tr><td colspan="3" class="p-3 text-gray-500">Abhi koi entry nahi.</td></tr>'; return; }
             gid('recentTableBody').innerHTML = list.slice(0, 60).map(function (r) {
-                var st = r.status === 'saved' ? '<span class="text-green-700 font-bold">✔ Saved</span>'
-                       : r.status === 'error' ? '<span class="text-red-700 font-bold" title="' + esc(r.msg) + '">✖ ' + esc(r.msg) + '</span>'
-                       : '<span class="text-orange-600 font-bold">⏳ Pending</span>';
-                return '<tr class="border-b ' + (r.status === 'error' ? 'bg-red-50' : '') + '">' +
-                    '<td class="p-2 font-mono font-bold">' + fmtSerial(r.serial) + (r.mode === 'update' ? ' <span class="text-[10px] bg-yellow-300 px-1 rounded">UPD</span>' : '') + '</td>' +
-                    '<td class="p-2 text-xs"><b class="uppercase">' + esc(r.customer) + '</b><br>' + esc(r.size) + '</td>' +
-                    '<td class="p-2 text-right">' + num(r.weight).toFixed(3) + '</td>' +
-                    '<td class="p-2 text-right">' + esc(r.pcs) + '</td>' +
-                    '<td class="p-2 text-right">' + num(r.tare).toFixed(3) + '</td>' +
-                    '<td class="p-2 text-right font-bold">' + (num(r.weight) - num(r.tare)).toFixed(3) + '</td>' +
-                    '<td class="p-2 text-xs">' + st + '</td></tr>';
+                var st = r.status === 'saved' ? '<span class="inline-block mt-1 text-[11px] bg-green-600 text-white px-2 py-0.5 rounded font-bold">✔ SAVED</span>'
+                       : r.status === 'error' ? '<span class="inline-block mt-1 text-[11px] bg-red-600 text-white px-2 py-0.5 rounded font-bold">✖ NOT SAVED</span>'
+                       : '<span class="inline-block mt-1 text-[11px] bg-orange-500 text-white px-2 py-0.5 rounded font-bold">⏳ SAVING...</span>';
+                var kind = r.mode === 'update' ? '<span class="inline-block mt-1 ml-1 text-[11px] bg-yellow-300 px-2 py-0.5 rounded font-bold" title="Ye bag pehle se entered tha, weight/pcs sudhara gaya">CORRECTED</span>' : '';
+                return '<tr class="border-b align-top ' + (r.status === 'error' ? 'bg-red-50' : '') + '">' +
+                    '<td class="p-2"><div class="font-mono font-bold text-base">' + fmtSerial(r.serial) + '</div>' + st + kind +
+                    (r.status === 'error' ? '<div class="text-[11px] text-red-700 font-bold mt-1 whitespace-normal">' + esc(r.msg) + '</div>' : '') + '</td>' +
+                    '<td class="p-2 text-xs"><b class="uppercase">' + esc(r.customer) + '</b><br>' + esc(r.size) + '<br><span class="text-gray-500">' + esc(r.pcs) + ' pcs</span></td>' +
+                    '<td class="p-2 text-right text-xs whitespace-nowrap">Gross ' + num(r.weight).toFixed(3) + '<br>Tare ' + num(r.tare).toFixed(3) +
+                    '<br><b class="text-sm text-teal-700">Net ' + (num(r.weight) - num(r.tare)).toFixed(3) + '</b></td></tr>';
             }).join('');
         }
 
@@ -2773,6 +3200,7 @@
             gid('prodQueueInfo').textContent = t;
         }
         async function processQueue() {
+            if (backendMismatch) return; /* purane server par bag nahi bhejenge - queue me safe hain */
             if (qBusy || !GOOGLE_SCRIPT_URL || !navigator.onLine) return;
             var q = getQ();
             if (!q.length) return;
@@ -2785,10 +3213,11 @@
                 (res.results || []).forEach(function (r) {
                     q2 = q2.filter(function (i) { return i.clientId !== r.clientId; });
                     if (r.ok) { if (r.bag) upsertLocalBag(r.bag); markRecent(r.clientId, 'saved'); }
-                    else { markRecent(r.clientId, 'error', r.message || 'Error'); showToast('Bag ' + fmtSerial(r.serial) + ': ' + r.message); beep(false); }
+                    else { if (r.existingBag) upsertLocalBag(r.existingBag); /* dusre phone ka save turant dikhe */ markRecent(r.clientId, 'error', r.message || 'Error'); showToast('Bag ' + fmtSerial(r.serial) + ': ' + r.message); beep(false); }
                 });
                 setQ(q2);
                 again = q2.length > 0;
+                saveBarcodeCache();
                 renderRecent();
                 refreshBarcodeViews();
             } catch (e) { console.error('Queue', e); }
@@ -2801,16 +3230,26 @@
            ===================================================================== */
         var stockRowsForCsv = [];
         function stockBags(plant) { return bcBags.filter(function (b) { return b.status === 'InStock' && (plant === 'All' || b.plant === plant); }); }
-        function groupKey(b) { return [b.plant, norm(b.customerName), norm(b.productSize)].join('||'); }
+        function groupKey(b) { return [b.plant, normKey(b.customerName), normKey(b.productSize)].join('||'); }
         function groupStock(bags) {
             var g = {};
             bags.forEach(function (b) {
                 var k = groupKey(b);
-                if (!g[k]) g[k] = { key: k, plant: b.plant, customer: b.customerName, size: b.productSize, bags: [], pcs: 0, net: 0, batches: {} };
+                if (!g[k]) g[k] = { key: k, plant: b.plant, customer: b.customerName, size: b.productSize, bags: [], pcs: 0, net: 0, batches: {}, oldest: '' };
+                if (b.producedAt && (!g[k].oldest || String(b.producedAt) < g[k].oldest)) g[k].oldest = String(b.producedAt);
                 g[k].bags.push(b); g[k].pcs += parseInt(b.pcs, 10) || 0; g[k].net += num(b.net);
                 g[k].batches[b.batchNo] = (g[k].batches[b.batchNo] || 0) + 1;
             });
             return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return (a.customer + a.size).localeCompare(b.customer + b.size); });
+        }
+
+        /* Sabse purana bag kitne din se pada hai (FIFO: purana pehle bhejein) */
+        function stockAgeBadge(oldest) {
+            if (!oldest) return '';
+            var days = Math.floor((Date.now() - new Date(String(oldest).slice(0, 10) + 'T00:00:00').getTime()) / 86400000);
+            if (isNaN(days) || days < 0) return '';
+            var cls = days > 60 ? 'bg-red-600 text-white' : days > 30 ? 'bg-yellow-300 text-black' : 'bg-gray-200 text-gray-700';
+            return ' <span class="text-[10px] px-1 rounded ' + cls + '" title="Sabse purana bag">' + days + ' din purana</span>';
         }
 
         function renderStock() {
@@ -2842,7 +3281,7 @@
                 return '<details class="bg-white rounded shadow border-l-4 border-teal-500"' + openAttr + '>' +
                     '<summary class="p-3 cursor-pointer flex flex-wrap justify-between gap-2">' +
                         '<span><b class="uppercase text-blue-800">' + esc(g.customer) + '</b> &nbsp;|&nbsp; <b>' + esc(g.size) + '</b> <span class="text-xs text-gray-500">(' + esc(g.plant) + ')</span></span>' +
-                        '<span class="font-bold">' + g.bags.length + ' bags &nbsp;|&nbsp; ' + g.pcs + ' pcs &nbsp;|&nbsp; <span class="text-teal-700">' + g.net.toFixed(2) + ' kg</span></span>' +
+                        '<span class="font-bold">' + g.bags.length + ' bags &nbsp;|&nbsp; ' + g.pcs + ' pcs &nbsp;|&nbsp; <span class="text-teal-700">' + g.net.toFixed(2) + ' kg</span>' + stockAgeBadge(g.oldest) + '</span>' +
                     '</summary>' +
                     '<div class="px-3 pb-3"><div class="text-xs text-gray-500 mb-1">Batch: ' + batches + '</div>' +
                     '<div class="overflow-x-auto max-h-80"><table class="w-full text-sm whitespace-nowrap">' +
@@ -2905,28 +3344,44 @@
                     '<div class="col-span-2"><span class="text-gray-500">Entry:</span> <b>' + moment(b.producedAt).format('DD/MM/YY hh:mm A') + '</b></div>' +
                     trfInfo +
                 '</div>' +
-                (b.status === 'InStock' ? '<button onclick="deleteBag(' + n + ')" class="mt-3 text-red-600 text-xs font-bold underline">Galat entry? Bag entry delete karein (Admin)</button>' : '') +
+                '<div class="mt-3 flex flex-wrap gap-3 items-center">' +
+                '<button onclick="reprintBagSticker(' + n + ')" class="bg-pink-600 text-white px-3 py-1 rounded text-xs font-bold"><i class="fas fa-print"></i> Is bag ka sticker dobara print</button>' +
+                (b.status === 'InStock' ? '<button onclick="deleteBag(' + n + ')" class="text-red-600 text-xs font-bold underline">Galat entry? Bag entry delete karein (Admin)</button>' : '') +
+                '</div>' +
                 '</div>';
         }
 
         async function deleteBag(n) {
-            if (!navigator.onLine) return alert("OFFLINE");
-            var pwd = await askPassword('Bag ' + fmtSerial(n) + ' ki entry delete hogi (sticker dobara scan karke naya weight daal sakte hain).');
-            if (!pwd) return;
-            showLoading('Deleting...');
+            if (isSaving) return;
+            isSaving = true; refreshSaveButtons();
             try {
-                var res = await postJSON({ action: 'deleteBag', serial: n, password: pwd });
-                if (res.status !== 'success') alert("Error: " + (res.message || ''));
-                else { showToast('Bag entry delete ho gayi.'); gid('lookupResult').classList.add('hidden'); }
-            } catch (e) { alert("Network Error. Refresh karke check karein."); }
-            hideLoading();
-            fetchDataFromCloud(true);
+                if (!navigator.onLine) return uiAlert("OFFLINE");
+                var pwd = await askPassword('Bag ' + fmtSerial(n) + ' ki entry delete hogi (sticker dobara scan karke naya weight daal sakte hain).');
+                if (!pwd) return;
+                showLoading('Deleting...');
+                try {
+                    var res = await postJSON({ action: 'deleteBag', serial: n, password: pwd });
+                    if (res.status !== 'success') uiAlert("Error: " + (res.message || ''));
+                    else { showToast('Bag entry delete ho gayi.'); gid('lookupResult').classList.add('hidden'); }
+                } catch (e) { uiAlert("Network Error. Refresh karke check karein."); }
+                hideLoading();
+                syncAfterAdmin();
+            } finally { isSaving = false; refreshSaveButtons(); }
         }
 
         /* =====================================================================
            4) DISPATCH (gaadi loading scan -> packing list)
            ===================================================================== */
-        function saveDisp() { if (disp) lsSet(LS.dispatch, disp); else lsDel(LS.dispatch); }
+        function saveDisp() { if (disp) lsSet(LS.dispatch, disp); else lsDel(LS.dispatch); renderDispResume(); }
+        /* Adhura dispatch: upar banner (dusre tab me ho tab bhi dikhe) */
+        function renderDispResume() {
+            var el = gid('dispResumeAlert');
+            if (!el) return;
+            var show = !!(disp && disp.scanned && disp.scanned.length > 0) && !isVisible('view-dispatch');
+            el.classList.toggle('hidden', !show);
+            if (show) gid('dispResumeInfo').textContent = disp.customerName + ' | ' + disp.productSize + ' (' + disp.plant + ') - ' + disp.scanned.length + (disp.target ? ' / ' + disp.target : '') + ' bag scan ho chuke, loading complete nahi hui.';
+        }
+        function resumeDispatch() { switchTab('dispatch'); renderDispatch(); renderDispResume(); }
 
         function fillDispGroups() {
             var plant = gid('dispPlant').value, sel = gid('dispGroup');
@@ -2942,19 +3397,22 @@
             if (!g) return;
             gid('dispCustomer').value = g.customer;
             gid('dispSize').value = g.size;
-            var j = bcJobs.slice().reverse().find(function (j) { return !j.blank && norm(j.customerName) === norm(g.customer) && norm(j.productSize) === norm(g.size) && j.refNo; });
+            var j = bcJobs.slice().reverse().find(function (j) { return !j.blank && normKey(j.customerName) === normKey(g.customer) && normKey(j.productSize) === normKey(g.size) && j.refNo; });
             if (j && !gid('dispRef').value) gid('dispRef').value = j.refNo;
         }
 
-        function startDispatch() {
+        async function startDispatch() {
             var plant = gid('dispPlant').value;
             var customerName = gid('dispCustomer').value.trim().toUpperCase();
             var productSize = gid('dispSize').value.trim();
             var target = parseInt(gid('dispTarget').value, 10);
-            if (!plant) return alert("Plant select karein.");
-            if (!customerName) return alert("Customer Name bharein.");
-            if (!productSize) return alert("Size bharein.");
-            if (!bcLoaded) return alert("Data sync nahi hua. Pehle Sync Now karein.");
+            if (!plant) return uiAlert("Plant select karein.");
+            if (!customerName) return uiAlert("Customer Name bharein.");
+            if (!productSize) return uiAlert("Size bharein.");
+            if (!bcLoaded) return uiAlert("Data sync nahi hua. Pehle Sync Now karein.");
+            customerName = await resolveName(customerName, 'customer'); if (customerName === null) return;
+            customerName = customerName.toUpperCase();
+            productSize = await resolveName(productSize, 'size'); if (productSize === null) return;
             disp = {
                 id: 'D' + Date.now(), plant: plant, customerName: customerName, productSize: productSize,
                 productName: gid('dispProduct').value.trim(), refNo: gid('dispRef').value.trim(),
@@ -2983,20 +3441,20 @@
         }
 
         var lastDispOk = { n: 0, t: 0 };
-        function dispScan(raw, fromCamera) {
+        async function dispScan(raw, fromCamera) {
             if (!disp) return;
             raw = String(raw || '').trim();
             if (!raw) return;
             var n = parseCode(raw);
-            var fail = function (m) { dispMsg('error', m); beep(false); };
+            var fail = function (m) { if (fromCamera && errCooldown(n || raw)) return; dispMsg('error', m); beep(false); };
             if (!n) return fail('✖ Ye hamara barcode nahi hai: ' + raw);
             /* Camera ke saamne wahi bag pada ho to baar-baar error na aaye */
             if (fromCamera && n === lastDispOk.n && Date.now() - lastDispOk.t < 8000) return;
+            if (isQueued(n)) return fail('✖ Bag ' + fmtSerial(n) + ' ka weight abhi server par nahi pahuncha (pending). Internet aane do, Sync hone ke baad scan karein.');
             var pos = disp.scanned.indexOf(n);
             if (pos >= 0) return fail('✖ DUPLICATE: Bag ' + fmtSerial(n) + ' pehle hi load ho chuka hai (#' + (pos + 1) + ').');
             var b = bagMap[n];
             if (!b) {
-                if (getQ().some(function (i) { return +i.serial === n; })) return fail('✖ Bag ' + fmtSerial(n) + ' ka weight abhi server par nahi pahuncha (pending). Thoda ruk kar Sync karein.');
                 if (jobForSerial(n)) return fail('✖ Bag ' + fmtSerial(n) + ' ka WEIGHT ENTRY NAHI HUA. Pehle Production Scan me weight daalein.');
                 return fail('✖ Number ' + fmtSerial(n) + ' system me nahi hai.');
             }
@@ -3005,12 +3463,12 @@
             if (b.plant !== disp.plant) {
                 return fail('✖ Bag ' + fmtSerial(n) + ' ' + b.plant + ' plant me hai' + (b.lastTransferId ? ' (transfer ' + b.lastTransferId + ')' : '') + '. Ye ' + disp.plant + ' ke dispatch me nahi jayega.');
             }
-            if ((norm(b.customerName) !== norm(disp.customerName) || norm(b.productSize) !== norm(disp.productSize)) &&
-                !confirm('⚠ GALAT PRODUCT?\nBag ' + fmtSerial(n) + ': ' + b.customerName + ' | ' + b.productSize + '\nDispatch: ' + disp.customerName + ' | ' + disp.productSize + '\n\nPhir bhi isi list me load karna hai?')) {
+            if ((normKey(b.customerName) !== normKey(disp.customerName) || normKey(b.productSize) !== normKey(disp.productSize)) &&
+                !await uiConfirm('⚠ GALAT PRODUCT?\nBag ' + fmtSerial(n) + ': ' + b.customerName + ' | ' + b.productSize + '\nDispatch: ' + disp.customerName + ' | ' + disp.productSize + '\n\nPhir bhi isi list me load karna hai?')) {
                 lastDispOk = { n: n, t: Date.now() };
                 return fail('✖ Bag ' + fmtSerial(n) + ' load nahi kiya (product alag: ' + b.customerName + ' | ' + b.productSize + ').');
             }
-            if (disp.target && disp.scanned.length >= disp.target && !confirm('Target ' + disp.target + ' bag pura ho chuka hai. Aur bag load karna hai?')) return fail('✖ Target pura. Extra bag load nahi kiya.');
+            if (disp.target && disp.scanned.length >= disp.target && !await uiConfirm('Target ' + disp.target + ' bag pura ho chuka hai. Aur bag load karna hai?')) return fail('✖ Target pura. Extra bag load nahi kiya.');
             disp.scanned.push(n); saveDisp();
             lastDispOk = { n: n, t: Date.now() };
             beep(true);
@@ -3019,15 +3477,23 @@
             renderDispatch();
         }
 
-        function removeScanned(n) {
+        async function removeScanned(n) {
             if (!disp) return;
-            if (!confirm('Bag ' + fmtSerial(n) + ' ko is gaadi ki list se hatana hai? (Bag gaadi se utaar lein)')) return;
+            if (!await uiConfirm('Bag ' + fmtSerial(n) + ' ko is gaadi ki list se hatana hai? (Bag gaadi se utaar lein)')) return;
             disp.scanned = disp.scanned.filter(function (x) { return x !== n; });
             saveDisp();
             dispMsg('info', 'Bag ' + fmtSerial(n) + ' list se hata diya.');
             renderDispatch();
         }
 
+        function dispBagInvalid(b) { return !!(b._missing || b.status === 'Dispatched' || (b.plant && b.plant !== disp.plant)); }
+        function removeInvalidScanned() {
+            if (!disp) return;
+            var before = disp.scanned.length;
+            disp.scanned = disp.scanned.filter(function (n) { var b = bagMap[n]; return b && !dispBagInvalid(b); });
+            saveDisp(); renderDispatch();
+            showToast((before - disp.scanned.length) + ' galat bag list se hataye.');
+        }
         function renderDispatch() {
             var setup = gid('dispSetup'), active = gid('dispActive');
             if (!disp) {
@@ -3054,7 +3520,7 @@
             var rows = [];
             for (var i = bags.length - 1; i >= 0; i--) {
                 var b = bags[i];
-                var bad = b._missing || b.status === 'Dispatched' || (b.plant && b.plant !== disp.plant);
+                var bad = dispBagInvalid(b);
                 rows.push('<tr class="border-b ' + (bad ? 'bg-red-100' : '') + '">' +
                     '<td class="p-2 text-gray-500">' + (i + 1) + '</td>' +
                     '<td class="p-2 font-mono font-bold">' + fmtSerial(b.serial) + (b.status === 'Dispatched' ? ' <span class="text-red-700 text-xs">(dispatched!)</span>' : '') + '</td>' +
@@ -3063,10 +3529,16 @@
                     '<td class="p-2"><button onclick="removeScanned(' + b.serial + ')" class="text-red-500" title="Hatayein"><i class="fas fa-times"></i></button></td></tr>');
             }
             gid('dispScannedBody').innerHTML = rows.join('') || '<tr><td colspan="6" class="p-3 text-gray-500">Abhi koi bag scan nahi hua.</td></tr>';
+            /* Scan ke baad Admin ne bag delete kiya / dusri list me gaya / dusre plant transfer hua */
+            var invalid = bags.filter(dispBagInvalid);
+            gid('dispBadAlert').classList.toggle('hidden', !invalid.length);
+            if (invalid.length) gid('dispBadInfo').textContent = invalid.length + ' bag ab is gaadi me nahi ja sakte: ' + invalid.slice(0, 12).map(function (b) {
+                return fmtSerial(b.serial) + (b._missing ? ' (delete hua)' : b.status === 'Dispatched' ? ' (' + (b.packingNo || 'dispatched') + ')' : ' (' + b.plant + ' me)');
+            }).join(', ') + (invalid.length > 12 ? ' ...' : '');
 
             var set = new Set(disp.scanned);
             var remain = bcBags.filter(function (b) {
-                return b.status === 'InStock' && b.plant === disp.plant && norm(b.customerName) === norm(disp.customerName) && norm(b.productSize) === norm(disp.productSize) && !set.has(b.serial);
+                return b.status === 'InStock' && b.plant === disp.plant && normKey(b.customerName) === normKey(disp.customerName) && normKey(b.productSize) === normKey(disp.productSize) && !set.has(b.serial);
             }).sort(function (a, b) { return a.serial - b.serial; });
             gid('dispRemainCount').textContent = '(' + remain.length + ')';
             gid('dispRemainBody').innerHTML = remain.slice(0, 300).map(function (b) {
@@ -3076,13 +3548,19 @@
 
         async function finishDispatch() {
             if (!disp) return;
-            if (!disp.scanned.length) return alert("Ek bhi bag scan nahi hua.");
-            if (!navigator.onLine) return alert("OFFLINE: Packing list banane ke liye internet chahiye. Scan kiye bag is phone me safe hain.");
+            if (!disp.scanned.length) return uiAlert("Ek bhi bag scan nahi hua.");
+            if (!navigator.onLine) return uiAlert("OFFLINE: Packing list banane ke liye internet chahiye. Scan kiye bag is phone me safe hain.");
             var missing = disp.scanned.filter(function (n) { return !bagMap[n]; });
-            if (missing.length) return alert("Ye bag system me nahi mile, inhe hatayein: " + missing.map(fmtSerial).join(', '));
+            if (missing.length) return uiAlert("Ye bag system me nahi mile, inhe hatayein: " + missing.map(fmtSerial).join(', '));
+            var pend = disp.scanned.filter(isQueued);
+            if (pend.length) { processQueue(); return uiAlert("Ye bag ka weight abhi server par nahi pahuncha (pending): " + pend.map(fmtSerial).join(', ') + "\nSync hone do, phir 'Loading Complete' dabayein."); }
+            var mixed = disp.scanned.filter(function (n) { var b = bagMap[n]; return normKey(b.customerName) !== normKey(disp.customerName) || normKey(b.productSize) !== normKey(disp.productSize); });
+            if (mixed.length && !await uiConfirm('⚠ MIX PRODUCT: Ye ' + mixed.length + ' bag dusre product ke hain:\n' +
+                mixed.slice(0, 30).map(function (n) { var b = bagMap[n]; return fmtSerial(n) + ': ' + b.customerName + ' | ' + b.productSize; }).join('\n') + (mixed.length > 30 ? '\n...' : '') +
+                '\n\nDispatch: ' + disp.customerName + ' | ' + disp.productSize + '\nPhir bhi inhe isi Packing List me rakhna hai?')) return;
             if (disp.target && disp.scanned.length < disp.target &&
-                !confirm('⚠ Sirf ' + disp.scanned.length + ' / ' + disp.target + ' bag scan hue hain (' + (disp.target - disp.scanned.length) + ' baaki).\nPhir bhi isi ki Packing List banani hai?')) return;
-            if (!confirm(disp.scanned.length + ' bag ki Packing List banegi aur ye bags stock se nikal jayenge.\nCustomer: ' + disp.customerName + '\nAage badhein?')) return;
+                !await uiConfirm('⚠ Sirf ' + disp.scanned.length + ' / ' + disp.target + ' bag scan hue hain (' + (disp.target - disp.scanned.length) + ' baaki).\nPhir bhi isi ki Packing List banani hai?')) return;
+            if (!await uiConfirm(disp.scanned.length + ' bag ki Packing List banegi aur ye bags stock se nikal jayenge.\nCustomer: ' + disp.customerName + '\nAage badhein?')) return;
 
             isSaving = true; refreshSaveButtons(); showLoading('Packing List ban rahi hai...');
             var res;
@@ -3095,7 +3573,7 @@
                 }, 60000);
             } catch (e) {
                 isSaving = false; refreshSaveButtons(); hideLoading();
-                return alert("Network Error: Confirm nahi hua. Dobara 'Loading Complete' dabayein — system check karega, double list nahi banegi.");
+                return uiAlert("Network Error: Confirm nahi hua. Dobara 'Loading Complete' dabayein — system check karega, double list nahi banegi.");
             }
             isSaving = false; refreshSaveButtons(); hideLoading();
 
@@ -3103,13 +3581,13 @@
                 var m = "Packing List NAHI bani: " + (res.message || '');
                 if (res.bad && res.bad.length) {
                     m += "\n\nProblem wale bag:\n" + res.bad.map(function (x) { return fmtSerial(x.serial) + ': ' + x.reason; }).join('\n') + "\n\nInhe list se hata dein?";
-                    if (confirm(m)) {
+                    if (await uiConfirm(m)) {
                         var badSet = new Set(res.bad.map(function (x) { return parseInt(x.serial, 10); }));
                         disp.scanned = disp.scanned.filter(function (n) { return !badSet.has(n); });
                         saveDisp(); renderDispatch();
                     }
                     fetchDataFromCloud(true);
-                } else alert(m);
+                } else uiAlert(m);
                 return;
             }
             var rec = normalizeRecord(res.record);
@@ -3121,13 +3599,148 @@
             beep(true);
             var bagCount = 0;
             try { bagCount = JSON.parse(rec.bagsJson).length; } catch (e) {}
-            if (confirm('✔ Packing List ban gayi!\nPacking No: ' + rec.packingNo + '\nBags: ' + bagCount + ' | Net: ' + num(rec.netWeight).toFixed(2) + ' kg\n\nAbhi print karein?')) printOldRecord(rec.id);
+            if (await uiConfirm('✔ Packing List ban gayi!\nPacking No: ' + rec.packingNo + '\nBags: ' + bagCount + ' | Net: ' + num(rec.netWeight).toFixed(2) + ' kg\n\nAbhi print karein?')) printOldRecord(rec.id);
         }
 
-        function cancelDispatch() {
+        async function cancelDispatch() {
             if (!disp) return;
-            if (!confirm('Ye dispatch cancel karein? ' + disp.scanned.length + ' scan kiye bag ki list hat jayegi (bags stock me hi rahenge).')) return;
+            if (!await uiConfirm('Ye dispatch cancel karein? ' + disp.scanned.length + ' scan kiye bag ki list hat jayegi (bags stock me hi rahenge).')) return;
             disp = null; saveDisp(); renderDispatch();
+        }
+
+        /* =====================================================================
+           STICKER JOB: "Same aur banao" + EDIT (galti sudharna)
+           ===================================================================== */
+        var lblEditId = null;
+
+        function fillLabelForm(job) {
+            gid('lblPlant').value = job.plant || '';
+            gid('lblBlank').checked = !!job.blank;
+            gid('lblCustomer').value = job.customerName || '';
+            gid('lblSize').value = job.productSize || '';
+            gid('lblPcs').value = job.stdPcs || 50;
+            gid('lblTare').value = (job.stdTare === '' || job.stdTare == null) ? 0.370 : job.stdTare;
+            gid('lblRef').value = job.refNo || '';
+            gid('lblInstr').value = job.instruction || '';
+            gid('lblStickerSize').value = job.stickerSize === 'small' ? 'small' : 'big';
+            document.querySelectorAll('.lblShow').forEach(function (c) { c.checked = !(job.hide && job.hide[c.value]); });
+            gid('lblOpenCount').value = 0;
+            toggleBlankLabel();
+        }
+
+        /* Isi product ke aur sticker: detail bilkul same (spelling galti nahi), sirf ginti daalein */
+        function sameAgain(jobId) {
+            var j = jobMap[String(jobId)];
+            if (!j) return;
+            if (lblEditId) cancelLabelEdit(true);
+            var root = j.parentJobId && jobMap[String(j.parentJobId)] ? jobMap[String(j.parentJobId)] : j;
+            fillLabelForm(root);
+            gid('lblCount').value = root.stdCount || 40;
+            updateLabelTotal();
+            try { gid('view-labels').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+            gid('lblCount').focus(); gid('lblCount').select();
+            showToast('Detail bhar di. Kitne sticker chahiye wo daal kar "Number Generate" dabayein.');
+        }
+
+        /* Is job family ke kitne bag ban chuke (server ginti + is phone ke naye / pending) */
+        function familyUsed(rootId) {
+            var ids = {};
+            bcJobs.forEach(function (x) { if (String(x.id) === String(rootId) || String(x.parentJobId) === String(rootId)) ids[String(x.id)] = 1; });
+            var server = 0, local = 0;
+            Object.keys(ids).forEach(function (k) { server += (usedByJob && usedByJob[k]) || 0; });
+            bcBags.forEach(function (b) { if (ids[String(b.labelJobId)]) local++; });
+            getQ().forEach(function (q) { if (ids[String(q.labelJobId)]) local++; });
+            return Math.max(server, local);
+        }
+
+        function startLabelEdit(jobId) {
+            var j = jobMap[String(jobId)];
+            if (!j) return;
+            var root = j.parentJobId && jobMap[String(j.parentJobId)] ? jobMap[String(j.parentJobId)] : j;
+            lblEditId = String(root.id);
+            fillLabelForm(root);
+            var fam = bcJobs.filter(function (x) { return String(x.id) === lblEditId || String(x.parentJobId) === lblEditId; });
+            gid('lblEditInfo').textContent = fam.map(function (x) { return fmtSerial(x.fromSerial) + '-' + fmtSerial(x.toSerial); }).join(', ') + ' (' + root.plant + ')';
+            var used = familyUsed(root.id);
+            if (used > 0) gid('lblEditInfo').textContent += ' | ' + used + ' bag ban chuke: Plant nahi badlega (dusre plant bhejne ke liye Plant Transfer karein)';
+            gid('lblEditBanner').classList.remove('hidden');
+            ['lblCount', 'lblOpenCount', 'lblBlank'].forEach(function (id) { gid(id).disabled = true; });
+            gid('lblPlant').disabled = used > 0;
+            gid('lblMainBtn').innerHTML = '<i class="fas fa-check mr-1"></i> Job Update karein (Admin)';
+            gid('lblMainBtn').classList.replace('bg-pink-600', 'bg-orange-600');
+            try { gid('view-labels').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+        }
+
+        function cancelLabelEdit(silent) {
+            lblEditId = null;
+            gid('lblEditBanner').classList.add('hidden');
+            ['lblCount', 'lblOpenCount', 'lblBlank', 'lblPlant'].forEach(function (id) { gid(id).disabled = false; });
+            gid('lblMainBtn').innerHTML = '<i class="fas fa-print mr-1"></i> Number Generate karke Print karein';
+            gid('lblMainBtn').classList.replace('bg-orange-600', 'bg-pink-600');
+            toggleBlankLabel();
+        }
+
+        async function saveLabelEdit() {
+            var root = jobMap[lblEditId];
+            if (!root) { cancelLabelEdit(); return; }
+            var payload = {
+                action: 'editLabelJob', id: root.id,
+                plant: gid('lblPlant').value,
+                stickerSize: gid('lblStickerSize').value,
+                hideFields: getHideFields().join(',')
+            };
+            var changes = [];
+            if (!root.blank) {
+                var cust = gid('lblCustomer').value.trim().toUpperCase(), size = gid('lblSize').value.trim();
+                if (!cust || !size) return uiAlert("Customer aur Size khali nahi ho sakte.");
+                if (normKey(cust) !== normKey(root.customerName)) { cust = await resolveName(cust, 'customer'); if (cust === null) return; cust = cust.toUpperCase(); }
+                if (normKey(size) !== normKey(root.productSize)) { size = await resolveName(size, 'size'); if (size === null) return; }
+                payload.customerName = cust; payload.productSize = size;
+                payload.instruction = gid('lblInstr').value.trim();
+                payload.stdPcs = gid('lblPcs').value; payload.stdTare = gid('lblTare').value; payload.refNo = gid('lblRef').value.trim();
+                if (cust !== root.customerName) changes.push('Customer: ' + root.customerName + ' → ' + cust);
+                if (size !== root.productSize) changes.push('Size: ' + root.productSize + ' → ' + size);
+                if (payload.instruction !== (root.instruction || '')) changes.push('Instruction badli');
+                if (String(payload.stdPcs) !== String(root.stdPcs)) changes.push('Pcs/Bag: ' + root.stdPcs + ' → ' + payload.stdPcs);
+            }
+            if (payload.plant !== root.plant) changes.push('Plant: ' + root.plant + ' → ' + payload.plant);
+            var stockBags = bcBags.filter(function (b) { return b.status === 'InStock' && (String(b.jobId) === String(root.id) || (jobMap[String(b.jobId)] && String(jobMap[String(b.jobId)].parentJobId) === String(root.id))); }).length;
+            var pwd = await askPassword('Job update hoga:\n' + (changes.length ? changes.join('\n') : '(sirf sticker setting)') + (stockBags ? '\n\nStock ke ' + stockBags + ' bag ka naam bhi sahi hoga.' : ''));
+            if (!pwd) return;
+            payload.password = pwd;
+            showLoading('Job update ho raha hai...');
+            var res;
+            try { res = await postJSON(payload, 60000); }
+            catch (e) { hideLoading(); return uiAlert("Network Error: confirm nahi hua. Refresh karke check karein."); }
+            if (res.status !== 'success') { hideLoading(); return uiAlert("Update nahi hua: " + (res.message || '')); }
+            (res.jobs || []).forEach(function (j) {
+                var nj = normJob(j);
+                var i = bcJobs.findIndex(function (x) { return String(x.id) === String(nj.id); });
+                if (i >= 0) bcJobs[i] = nj; else bcJobs.push(nj);
+                jobMap[String(nj.id)] = nj;
+            });
+            var updatedRoot = jobMap[String(root.id)];
+            cancelLabelEdit(true);
+            renderJobs();
+            /* Stock / Dispatch me naya naam turant dikhe */
+            try { await fetchDataFromCloud(true); } catch (e) {}
+            hideLoading();
+            updatedRoot = jobMap[String(root.id)] || updatedRoot;
+            beep(true);
+            if (await uiConfirm('✔ Job update ho gaya.' + (res.bagsUpdated ? ' Stock ke ' + res.bagsUpdated + ' bag ka naam sahi ho gaya.' : '') + '\n\nGalat chhape sticker dobara print karne hain? (Sirf kuch number ke liye list me "Range" use karein)')) printLabels(updatedRoot);
+        }
+
+        /* Bag ka sticker phat gaya / galat roll ka laga: usi number ka sticker bag ki ASLI detail (product + pcs) se */
+        function reprintBagSticker(n) {
+            var b = bagMap[n];
+            if (!b) return uiAlert("Bag nahi mila.");
+            var style = jobForSerial(n) || jobMap[String(b.jobId)] || {};
+            var job = {
+                blank: false, customerName: b.customerName, productSize: b.productSize, instruction: b.instruction,
+                stdPcs: b.pcs, hide: style.hide || {}, stickerSize: style.stickerSize || 'big',
+                fromSerial: n, toSerial: n, stdCount: 1, openCount: 0
+            };
+            printLabels(job, n, n);
         }
 
 
@@ -3165,10 +3778,10 @@
             scanOverlayMsg(type, text, '   [' + trf.selected.length + ' selected]');
         }
 
-        function onTrfFromChange() {
+        async function onTrfFromChange() {
             var from = gid('trfFrom').value;
             if (trf.selected.length && from !== trf.fromPlant) {
-                if (!confirm('From Plant badalne se ' + trf.selected.length + ' select kiye bag hat jayenge. Aage badhein?')) { gid('trfFrom').value = trf.fromPlant; return; }
+                if (!await uiConfirm('From Plant badalne se ' + trf.selected.length + ' select kiye bag hat jayenge. Aage badhein?')) { gid('trfFrom').value = trf.fromPlant; return; }
                 trf.selected = [];
             }
             trf.fromPlant = from;
@@ -3182,13 +3795,14 @@
         /* From plant ke InStock bags (group filter ke saath) */
         function trfCandidates() {
             if (!trf.fromPlant) return [];
+            /* Jis bag ka weight abhi server par pending hai wo transfer list me nahi aayega */
             return bcBags.filter(function (b) {
-                return b.status === 'InStock' && b.plant === trf.fromPlant && (!trf.group || groupKey(b) === trf.group);
+                return b.status === 'InStock' && b.plant === trf.fromPlant && (!trf.group || groupKey(b) === trf.group) && !isQueued(b.serial);
             }).sort(function (a, b) { return a.serial - b.serial; });
         }
 
         function trfSelectAll() {
-            if (!trf.fromPlant) return alert("Pehle From Plant chunein.");
+            if (!trf.fromPlant) return uiAlert("Pehle From Plant chunein.");
             var c = trfCandidates();
             var set = new Set(trf.selected);
             c.forEach(function (b) { set.add(b.serial); });
@@ -3196,21 +3810,40 @@
             saveTrfDraft(); renderTransfer();
             showToast(c.length + ' bag select hue (Full stock).');
         }
-        function trfSelectFirstN() {
-            if (!trf.fromPlant) return alert("Pehle From Plant chunein.");
+        async function trfSelectFirstN() {
+            if (!trf.fromPlant) return uiAlert("Pehle From Plant chunein.");
             var n = parseInt(gid('trfFirstN').value, 10);
             var c = trfCandidates();
-            if (!(n > 0)) return alert("Kitne bag? Number daalein.");
-            if (n > c.length) return alert('Is group me sirf ' + c.length + ' bag hain.');
+            if (!(n > 0)) return uiAlert("Kitne bag? Number daalein.");
+            if (n > c.length) return uiAlert('Is group me sirf ' + c.length + ' bag hain.');
             /* Sabse purane (chhote number) pehle - FIFO */
             var set = new Set(trf.selected.filter(function (s) { return !c.some(function (b) { return b.serial === s; }); }));
-            c.slice(0, n).forEach(function (b) { set.add(b.serial); });
+            var pick = c.slice(0, n), kinds = {};
+            pick.forEach(function (b) { kinds[groupKey(b)] = b.customerName + ' | ' + b.productSize; });
+            var names = Object.keys(kinds).map(function (k) { return kinds[k]; });
+            if (names.length > 1 && !(await uiConfirm('⚠ Pehle ' + n + ' bag me ' + names.length + ' alag product aa rahe hain:\n' + names.slice(0, 10).join('\n') + (names.length > 10 ? '\n...' : '') +
+                '\n\nSirf ek product chahiye to upar Product group chunein.\nPhir bhi sab select karein?', { title: 'Mix product' }))) return;
+            pick.forEach(function (b) { set.add(b.serial); });
             trf.selected = Array.from(set);
             saveTrfDraft(); renderTransfer();
             showToast('Pehle ' + n + ' bag (FIFO) select hue.');
         }
-        function trfClearSelection() {
-            if (trf.selected.length && !confirm(trf.selected.length + ' selected bag hata dein?')) return;
+        /* Number range se select: From - To (dono shamil), sirf From Plant ke InStock bag */
+        function trfSelectRange() {
+            if (!trf.fromPlant) return uiAlert("Pehle From Plant chunein.");
+            var a = parseCode(gid('trfRangeFrom').value), b = parseCode(gid('trfRangeTo').value);
+            if (!a || !b) return uiAlert("From aur To dono number daalein.");
+            if (a > b) { var t = a; a = b; b = t; }
+            var c = trfCandidates().filter(function (x) { return x.serial >= a && x.serial <= b; });
+            if (!c.length) return uiAlert(fmtSerial(a) + ' - ' + fmtSerial(b) + ' me ' + trf.fromPlant + ' ka koi InStock bag nahi mila' + (trf.group ? ' (is group me)' : '') + '.');
+            var set = new Set(trf.selected);
+            c.forEach(function (x) { set.add(x.serial); });
+            trf.selected = Array.from(set);
+            saveTrfDraft(); renderTransfer();
+            showToast(fmtSerial(a) + ' - ' + fmtSerial(b) + ': ' + c.length + ' bag select hue.');
+        }
+        async function trfClearSelection() {
+            if (trf.selected.length && !await uiConfirm(trf.selected.length + ' selected bag hata dein?')) return;
             trf.selected = [];
             saveTrfDraft(); renderTransfer();
         }
@@ -3225,11 +3858,12 @@
         function trfScan(raw, fromCamera) {
             raw = String(raw || '').trim();
             if (!raw) return;
-            var fail = function (m) { trfMsg('error', m); beep(false); };
-            if (!trf.fromPlant) return fail('✖ Pehle From Plant chunein.');
             var n = parseCode(raw);
+            var fail = function (m) { if (fromCamera && errCooldown(n || raw)) return; trfMsg('error', m); beep(false); };
+            if (!trf.fromPlant) return fail('✖ Pehle From Plant chunein.');
             if (!n) return fail('✖ Ye hamara barcode nahi hai: ' + raw);
             if (fromCamera && trf._last === n && Date.now() - (trf._lastT || 0) < 8000) return;
+            if (isQueued(n)) return fail('✖ Bag ' + fmtSerial(n) + ' ka weight abhi server par nahi pahuncha (pending). Sync hone ke baad scan karein.');
             if (trf.selected.indexOf(n) >= 0) return fail('✖ DUPLICATE: Bag ' + fmtSerial(n) + ' pehle hi list me hai.');
             var b = bagMap[n];
             if (!b) return fail('✖ Bag ' + fmtSerial(n) + ' ki entry nahi mili (weight entry nahi hui ya sync baaki).');
@@ -3292,13 +3926,15 @@
         }
 
         async function confirmTransfer() {
-            if (!trf.fromPlant || !trf.toPlant) return alert("From Plant chunein.");
-            if (!trf.selected.length) return alert("Koi bag select nahi hua.");
-            if (!navigator.onLine) return alert("OFFLINE: Transfer ke liye internet chahiye. Selection is phone me safe hai.");
+            if (!trf.fromPlant || !trf.toPlant) return uiAlert("From Plant chunein.");
+            if (!trf.selected.length) return uiAlert("Koi bag select nahi hua.");
+            if (!navigator.onLine) return uiAlert("OFFLINE: Transfer ke liye internet chahiye. Selection is phone me safe hai.");
             saveTrfDraft();
+            var pend = trf.selected.filter(isQueued);
+            if (pend.length) { processQueue(); return uiAlert("Ye bag ka weight abhi server par nahi pahuncha (pending): " + pend.map(fmtSerial).join(', ') + "\nSync hone do, phir Confirm dabayein."); }
             var bags = trf.selected.map(function (s) { return bagMap[s]; }).filter(Boolean);
             var net = bags.reduce(function (s, b) { return s + num(b.net); }, 0);
-            if (!confirm('PLANT TRANSFER\n' + trf.fromPlant + ' → ' + trf.toPlant + '\nBags: ' + trf.selected.length + ' | Net: ' + net.toFixed(2) + ' kg\nDate: ' + fmtDate(trf.date) + (trf.remark ? '\nRemark: ' + trf.remark : '') + '\n\nConfirm karein?')) return;
+            if (!await uiConfirm('PLANT TRANSFER\n' + trf.fromPlant + ' → ' + trf.toPlant + '\nBags: ' + trf.selected.length + ' | Net: ' + net.toFixed(2) + ' kg\nDate: ' + fmtDate(trf.date) + (trf.remark ? '\nRemark: ' + trf.remark : '') + '\n\nConfirm karein?')) return;
 
             isSaving = true; refreshSaveButtons(); showLoading('Transfer ho raha hai...');
             var res;
@@ -3309,20 +3945,20 @@
                 }, 60000);
             } catch (e) {
                 isSaving = false; refreshSaveButtons(); hideLoading();
-                return alert("Network Error: Confirm nahi hua. Dobara 'Confirm' dabayein — system check karega, double transfer nahi hoga.");
+                return uiAlert("Network Error: Confirm nahi hua. Dobara 'Confirm' dabayein — system check karega, double transfer nahi hoga.");
             }
             isSaving = false; refreshSaveButtons(); hideLoading();
             if (res.status !== 'success') {
                 var m = "Transfer NAHI hua: " + (res.message || '');
                 if (res.bad && res.bad.length) {
                     m += "\n\nProblem wale bag:\n" + res.bad.slice(0, 30).map(function (x) { return fmtSerial(x.serial) + ': ' + x.reason; }).join('\n') + "\n\nInhe list se hata dein?";
-                    if (confirm(m)) {
+                    if (await uiConfirm(m)) {
                         var badSet = new Set(res.bad.map(function (x) { return parseInt(x.serial, 10); }));
                         trf.selected = trf.selected.filter(function (n) { return !badSet.has(n); });
                         saveTrfDraft(); renderTransfer();
                     }
                     fetchDataFromCloud(true);
-                } else alert(m);
+                } else uiAlert(m);
                 return;
             }
             var done = res.transfer;
@@ -3334,7 +3970,7 @@
             if (!bcTransfers.some(function (t) { return String(t.id) === String(done.id); })) bcTransfers.push(done);
             renderTransfer();
             beep(true);
-            if (confirm('✔ Transfer ho gaya: ' + done.transferNo + '\n' + done.totalBags + ' bag ' + done.fromPlant + ' → ' + done.toPlant + '\n\nTransfer Slip (Gate Pass) print karein?')) printTransferSlip(done.id);
+            if (await uiConfirm('✔ Transfer ho gaya: ' + done.transferNo + '\n' + done.totalBags + ' bag ' + done.fromPlant + ' → ' + done.toPlant + '\n\nTransfer Slip (Gate Pass) print karein?')) printTransferSlip(done.id);
         }
 
         /* Transfer history */
@@ -3358,6 +3994,7 @@
                     '<td class="p-2">' + stBadge + '</td>' +
                     '<td class="p-2 text-center">' +
                         '<button onclick="printTransferSlip(\'' + id + '\')" class="text-violet-700 font-bold mr-3" title="Transfer Slip"><i class="fas fa-print"></i> Slip</button>' +
+                        '<button onclick="shareTransferWhatsApp(\'' + id + '\')" class="text-green-700 font-bold mr-3" title="Gate Pass PDF WhatsApp par"><i class="fab fa-whatsapp"></i> PDF</button>' +
                         (cancelled ? '' : '<button onclick="cancelTransfer(\'' + id + '\')" class="text-red-600 font-bold" title="Undo (Admin)"><i class="fas fa-undo"></i> Undo</button>') +
                     '</td></tr>';
             }).join('') || '<tr><td colspan="9" class="p-3 text-gray-500">' + (bcLoaded ? 'Abhi koi transfer nahi.' : 'Sync ho raha hai...') + '</td></tr>';
@@ -3373,41 +4010,46 @@
         }
 
         async function cancelTransfer(id) {
-            var t = bcTransfers.find(function (x) { return String(x.id) === String(id); });
-            if (!t || t.status === 'Cancelled') return;
-            if (!navigator.onLine) return alert("OFFLINE");
-            var pwd = await askPassword('UNDO Transfer ' + t.transferNo + '\n' + t.totalBags + ' bag wapas ' + t.fromPlant + ' me chale jayenge.\n(Agar koi bag dispatch / dobara transfer ho chuka hai to undo nahi hoga.)');
-            if (!pwd) return;
-            showLoading('Undo ho raha hai...');
+            if (isSaving) return;
+            isSaving = true; refreshSaveButtons();
             try {
-                var res = await postJSON({ action: 'cancelTransfer', id: t.id, password: pwd }, 60000);
-                hideLoading();
-                if (res.status !== 'success') {
-                    var m = res.message || 'Error';
-                    if (res.bad && res.bad.length) m += '\n\n' + res.bad.slice(0, 20).map(function (x) { return fmtSerial(x.serial) + ': ' + x.reason; }).join('\n');
-                    alert(m);
-                } else showToast('Transfer ' + t.transferNo + ' undo ho gaya.');
-            } catch (e) { hideLoading(); alert("Network Error. Refresh karke check karein."); }
-            fetchDataFromCloud(true);
+                var t = bcTransfers.find(function (x) { return String(x.id) === String(id); });
+                if (!t || t.status === 'Cancelled') return;
+                if (!navigator.onLine) return uiAlert("OFFLINE");
+                var pwd = await askPassword('UNDO Transfer ' + t.transferNo + '\n' + t.totalBags + ' bag wapas ' + t.fromPlant + ' me chale jayenge.\n(Agar koi bag dispatch / dobara transfer ho chuka hai to undo nahi hoga.)');
+                if (!pwd) return;
+                showLoading('Undo ho raha hai...');
+                try {
+                    var res = await postJSON({ action: 'cancelTransfer', id: t.id, password: pwd }, 60000);
+                    hideLoading();
+                    if (res.status !== 'success') {
+                        var m = res.message || 'Error';
+                        if (res.bad && res.bad.length) m += '\n\n' + res.bad.slice(0, 20).map(function (x) { return fmtSerial(x.serial) + ': ' + x.reason; }).join('\n');
+                        uiAlert(m);
+                    } else showToast('Transfer ' + t.transferNo + ' undo ho gaya.');
+                } catch (e) { hideLoading(); uiAlert("Network Error. Refresh karke check karein."); }
+                try { await syncAfterAdmin(); } catch (e) {}
+                renderTransfer();
+            } finally { isSaving = false; refreshSaveButtons(); }
         }
 
         /* Transfer Slip / Gate Pass (A4) */
         async function printTransferSlip(id) {
             var t = bcTransfers.find(function (x) { return String(x.id) === String(id); });
-            if (!t) return alert("Transfer nahi mila.");
+            if (!t) return uiAlert("Transfer nahi mila.");
             var serials = [];
             try { serials = JSON.parse(t.bagSerialsJson || '[]').map(Number); } catch (e) {}
             if (serials.some(function (s) { return !bagMap[s]; })) {
-                if (!navigator.onLine) return alert("OFFLINE: Is transfer ke kuch bag phone me nahi hain. Internet aane par print karein.");
+                if (!navigator.onLine) return uiAlert("OFFLINE: Is transfer ke kuch bag phone me nahi hain. Internet aane par print karein.");
                 showLoading('Bags ki detail aa rahi hai...');
-                try { await fetchBags(serials); } catch (e) { hideLoading(); return alert("Detail nahi aayi: " + (e.message || e)); }
+                try { await fetchBags(serials); } catch (e) { hideLoading(); return uiAlert("Detail nahi aayi: " + (e.message || e)); }
                 hideLoading();
                 if (isIOS()) return showToast('Detail aa gayi. Slip ke liye button dobara dabayein.');
             }
             var bags = serials.map(function (s) { return bagMap[s] || { serial: s, customerName: '?', productSize: '?', pcs: '', net: 0 }; });
             var groups = {};
             bags.forEach(function (b) {
-                var k = norm(b.customerName) + '||' + norm(b.productSize);
+                var k = normKey(b.customerName) + '||' + normKey(b.productSize);
                 if (!groups[k]) groups[k] = { c: b.customerName, s: b.productSize, n: 0, p: 0, w: 0 };
                 groups[k].n++; groups[k].p += parseInt(b.pcs, 10) || 0; groups[k].w += num(b.net);
             });
@@ -3436,6 +4078,89 @@
                 '<div class="tp-sign"><div>Prepared By</div><div>Security / Driver</div><div>Received By (' + esc(t.toPlant) + ')</div></div>';
             setPrintMode('transfer');
             window.print();
+        }
+
+        /* Transfer Slip / Gate Pass ki PDF bana kar WhatsApp par */
+        async function shareTransferWhatsApp(id) {
+            var t = bcTransfers.find(function (x) { return String(x.id) === String(id); });
+            if (!t) return uiAlert("Transfer nahi mila.");
+            if (!window.jspdf) return uiAlert("PDF engine load nahi hua (internet check karke page refresh karein).");
+            var serials = [];
+            try { serials = JSON.parse(t.bagSerialsJson || '[]').map(Number); } catch (e) {}
+            if (serials.some(function (s) { return !bagMap[s]; })) {
+                if (!navigator.onLine) return uiAlert("OFFLINE: Is transfer ke kuch bag phone me nahi hain. Internet aane par try karein.");
+                showLoading('Bags ki detail aa rahi hai...');
+                try { await fetchBags(serials); } catch (e) { hideLoading(); return uiAlert("Detail nahi aayi: " + (e.message || e)); }
+                hideLoading();
+                if (isIOS()) return showToast('Detail aa gayi. PDF ke liye button dobara dabayein.');
+            }
+            var file;
+            try {
+                showLoading('PDF ban rahi hai...');
+                file = new File([buildTransferPdf(t, serials)], 'GatePass_' + safeName(t.transferNo) + '.pdf', { type: 'application/pdf' });
+            } catch (e) { console.error(e); hideLoading(); return uiAlert("PDF banane me error aaya."); }
+            hideLoading();
+            var text = (printCompanyOn() ? '*Flexochem Ventures Pvt Ltd*\n' : '') + 'Stock Transfer / Gate Pass: ' + t.transferNo +
+                '\n' + t.fromPlant + ' → ' + t.toPlant + ' | Date: ' + fmtDate(t.transferDate) +
+                '\nBags: ' + t.totalBags + ' | Pcs: ' + t.totalPcs + ' | Net: ' + num(t.netWeight).toFixed(3) + ' kg' +
+                (t.remark ? '\nRemark: ' + t.remark : '') + (t.status === 'Cancelled' ? '\n*CANCELLED*' : '');
+            await sharePdfFile(file, t.transferNo, text);
+        }
+        function buildTransferPdf(t, serials) {
+            var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+            var W = 210, M = 12, y = 16, BOTTOM = 284;
+            var bags = serials.map(function (s) { return bagMap[s] || { serial: s, customerName: '?', productSize: '?', pcs: '', net: 0 }; });
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
+            if (printCompanyOn()) { doc.text('FLEXOCHEM VENTURES PVT LTD', W / 2, y, { align: 'center' }); y += 7; }
+            doc.setFontSize(13); doc.text('STOCK TRANSFER SLIP / GATE PASS', W / 2, y, { align: 'center' }); y += 8;
+            if (t.status === 'Cancelled') { doc.setTextColor(185, 28, 28); doc.text('CANCELLED', W / 2, y, { align: 'center' }); doc.setTextColor(0, 0, 0); y += 7; }
+            doc.setFontSize(11);
+            var info = [['Transfer No: ', t.transferNo, 'Date: ', fmtDate(t.transferDate)], ['From: ', t.fromPlant + ' Plant', 'To: ', t.toPlant + ' Plant']];
+            info.forEach(function (r) {
+                doc.setFont('helvetica', 'bold'); doc.text(r[0], M, y); doc.setFont('helvetica', 'normal'); doc.text(pdfClean(r[1]), M + doc.getTextWidth(r[0]), y);
+                doc.setFont('helvetica', 'bold'); doc.text(r[2], 115, y); doc.setFont('helvetica', 'normal'); doc.text(pdfClean(r[3]), 115 + doc.getTextWidth(r[2]), y);
+                y += 6;
+            });
+            doc.setFont('helvetica', 'bold'); doc.text('Vehicle / Challan / Remark: ', M, y);
+            doc.setFont('helvetica', 'normal'); doc.text(pdfClean(t.remark || '-'), M + doc.getTextWidth('Vehicle / Challan / Remark: '), y); y += 8;
+            /* Product wise total */
+            var groups = {}, order = [];
+            bags.forEach(function (b) {
+                var k = normKey(b.customerName) + '||' + normKey(b.productSize);
+                if (!groups[k]) { groups[k] = { c: b.customerName, s: b.productSize, n: 0, p: 0, w: 0 }; order.push(k); }
+                groups[k].n++; groups[k].p += parseInt(b.pcs, 10) || 0; groups[k].w += num(b.net);
+            });
+            var cx = [M, 80, 135, 158, W - M];
+            doc.setLineWidth(0.4); doc.line(M, y - 4, W - M, y - 4);
+            doc.setFont('helvetica', 'bold');
+            doc.text('Customer', cx[0], y); doc.text('Size', cx[1], y); doc.text('Bags', cx[2], y, { align: 'right' }); doc.text('Pcs', cx[3] + 12, y, { align: 'right' }); doc.text('Net Wt (kg)', cx[4], y, { align: 'right' });
+            y += 2; doc.line(M, y, W - M, y); y += 5;
+            doc.setFont('helvetica', 'normal');
+            order.forEach(function (k) {
+                var g = groups[k];
+                doc.text(pdfClean(String(g.c)).slice(0, 34), cx[0], y); doc.text(pdfClean(String(g.s)).slice(0, 28), cx[1], y);
+                doc.text(String(g.n), cx[2], y, { align: 'right' }); doc.text(String(g.p), cx[3] + 12, y, { align: 'right' }); doc.text(g.w.toFixed(3), cx[4], y, { align: 'right' });
+                y += 6;
+            });
+            doc.line(M, y - 4, W - M, y - 4);
+            doc.setFont('helvetica', 'bold');
+            doc.text('TOTAL', cx[0], y); doc.text(String(t.totalBags), cx[2], y, { align: 'right' }); doc.text(String(t.totalPcs), cx[3] + 12, y, { align: 'right' }); doc.text(num(t.netWeight).toFixed(3), cx[4], y, { align: 'right' });
+            y += 10;
+            doc.text('Bag No (Net kg):', M, y); y += 6;
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+            var cols = 5, colW = (W - 2 * M) / cols;
+            bags.forEach(function (b, i) {
+                var c = i % cols;
+                if (c === 0 && i > 0) y += 5;
+                if (y > BOTTOM - 30) { doc.addPage(); y = 16; }
+                doc.text('(' + fmtSerial(b.serial) + ') ' + num(b.net).toFixed(3), M + c * colW, y);
+            });
+            y += 18;
+            if (y > BOTTOM - 10) { doc.addPage(); y = 30; }
+            doc.setFontSize(11);
+            doc.line(M, y, M + 55, y); doc.line(W / 2 - 27, y, W / 2 + 28, y); doc.line(W - M - 55, y, W - M, y); y += 5;
+            doc.text('Prepared By', M, y); doc.text('Driver', W / 2 - 27, y); doc.text('Received By (' + pdfClean(t.toPlant) + ')', W - M - 55, y);
+            return doc.output('blob');
         }
 
 
@@ -3512,23 +4237,188 @@
             scanPhotoStart(m);
         }
 
+        /* ================= APNA CODE128 READER (photo ke liye, iPhone par bhi) =================
+           Photo ko alag size / angle par ghuma kar, kai horizontal line par bars ki chaudai naapte hain
+           aur Code128 table se milate hain. Checksum sahi ho tabhi number maana jata hai. */
+        var C128_START = { 103: 'A', 104: 'B', 105: 'C' };
+        function c128Match(runs, k) {
+            var tot = 0, j;
+            for (j = 0; j < 6; j++) tot += runs[k + j];
+            if (!tot) return -1;
+            var m = tot / 11, best = -1, bestErr = 9;
+            for (var v = 0; v < 107; v++) {
+                var pat = C128[v], err = 0;
+                for (j = 0; j < 6 && err < bestErr; j++) { var d = runs[k + j] / m - (+pat[j]); err += d * d; }
+                if (err < bestErr) { bestErr = err; best = v; }
+            }
+            return bestErr < 2.1 ? best : -1;
+        }
+        /* Ink phailne se har bar mota aur har gap patla hota hai (barabar matra me).
+           Start symbol ka pattern pata hai, usse phailaav (px) naap kar poori line theek karte hain. */
+        function inkSpreadPx(runs, st) {
+            var tot = 0, j;
+            for (j = 0; j < 6; j++) tot += runs[st + j];
+            var m = tot / 11, bestPx = 0, bestErr = 9;
+            [103, 104, 105].forEach(function (v) {
+                var pat = C128[v], dev = [];
+                for (j = 0; j < 6; j++) dev.push(runs[st + j] / m - (+pat[j]));
+                var d = (dev[0] + dev[2] + dev[4]) / 3, err = 0;
+                for (j = 0; j < 6; j++) { var c = dev[j] - (j % 2 ? -d : d); err += c * c; }
+                if (err < bestErr && Math.abs(d) < 0.95) { bestErr = err; bestPx = d * m; }
+            });
+            return bestErr < 0.6 ? bestPx : 0;
+        }
+        function c128FromRuns(runs) {
+            var t = c128FromRunsRaw(runs);
+            if (t) return t;
+            for (var st = 0; st + 6 <= runs.length; st += 2) {
+                var px = inkSpreadPx(runs, st);
+                if (Math.abs(px) < 0.3) continue;
+                var adj = runs.slice(st).map(function (r, i) { return Math.max(0.2, r + (i % 2 ? px : -px)); });
+                t = c128FromRunsRaw(adj, true);
+                if (t) return t;
+            }
+            return null;
+        }
+        function c128FromRunsRaw(runs, onlyFirst) {
+            /* runs[0] = pehla kala bar */
+            for (var st = 0; st + 6 <= runs.length; st += 2) {
+                if (onlyFirst && st > 0) break;
+                var v0 = c128Match(runs, st);
+                if (!(v0 in C128_START)) continue;
+                var vals = [v0], k = st + 6, ok = false;
+                while (k + 6 <= runs.length && vals.length < 40) {
+                    var v = c128Match(runs, k);
+                    if (v < 0) break;
+                    if (v === 106) { ok = true; break; }
+                    vals.push(v); k += 6;
+                }
+                if (!ok || vals.length < 3) continue;
+                var chk = vals.pop(), sum = vals[0];
+                for (var i = 1; i < vals.length; i++) sum += vals[i] * i;
+                if (sum % 103 !== chk) continue;
+                var set = C128_START[vals[0]], out = '';
+                for (i = 1; i < vals.length; i++) {
+                    var x = vals[i];
+                    if (set === 'C') {
+                        if (x < 100) out += (x < 10 ? '0' : '') + x;
+                        else if (x === 100) set = 'B'; else if (x === 101) set = 'A';
+                    } else {
+                        if (x === 99) set = 'C';
+                        else if (x === 100 && set === 'A') set = 'B';
+                        else if (x === 101 && set === 'B') set = 'A';
+                        else if (x < 96) out += String.fromCharCode(set === 'A' && x >= 64 ? x - 64 : x + 32);
+                    }
+                }
+                if (out) return out;
+            }
+            return null;
+        }
+        /* Ek line ke liye aas-paas ka min/max (ek baar), phir 3 alag threshold par bars:
+           0.38 = chamak (flash glare), 0.50 = normal, 0.62 = ink phaila hua / mudi hui bag */
+        function lineRange(line, n) {
+            var win = Math.max(16, Math.round(n / 10)), lo = new Uint8Array(n), hi = new Uint8Array(n), i, j;
+            for (i = 0; i < n; i += 4) {
+                var l = 255, h = 0, a = Math.max(0, i - win), b = Math.min(n, i + win);
+                for (j = a; j < b; j++) { var p = line[j]; if (p < l) l = p; if (p > h) h = p; }
+                for (j = i; j < i + 4 && j < n; j++) { lo[j] = l; hi[j] = h; }
+            }
+            return { lo: lo, hi: hi };
+        }
+        function lineRuns(line, n, rg, k) {
+            var runs = [], cur = -1, len = 0, i;
+            for (i = 0; i < n; i++) {
+                var l = rg.lo[i], h = rg.hi[i];
+                var dark = (h - l >= 40 && line[i] < l + (h - l) * k) ? 1 : 0;
+                if (cur === -1) { if (dark) { cur = 1; len = 1; } continue; }
+                if (dark === cur) len++;
+                else { runs.push(len); cur = dark; len = 1; }
+            }
+            if (cur === 1) runs.push(len);
+            return runs;
+        }
+        var C128_TH = [0.5, 0.38, 0.62];
+        function decodeCanvasLines(ctx, w, h) {
+            var data = ctx.getImageData(0, 0, w, h).data, gray = new Uint8Array(w * h), i;
+            for (i = 0; i < w * h; i++) gray[i] = (data[i * 4] * 77 + data[i * 4 + 1] * 150 + data[i * 4 + 2] * 29) >> 8;
+            var lines = 50, line = new Uint8Array(w), rev = new Uint8Array(w);
+            for (var L = 0; L < lines; L++) {
+                var y = Math.round(h * (0.5 + (L % 2 ? 1 : -1) * Math.ceil(L / 2) / (lines + 2)));
+                if (y < 0 || y >= h) continue;
+                for (i = 0; i < w; i++) {
+                    var o = y * w + i;
+                    line[i] = (gray[o] + (y > 0 ? gray[o - w] : gray[o]) + (y < h - 1 ? gray[o + w] : gray[o])) / 3;
+                    rev[w - 1 - i] = line[i];
+                }
+                var rg = lineRange(line, w), rgr = { lo: rg.lo.slice().reverse(), hi: rg.hi.slice().reverse() };
+                for (var q = 0; q < C128_TH.length; q++) {
+                    var t = c128FromRuns(lineRuns(line, w, rg, C128_TH[q])) || c128FromRuns(lineRuns(rev, w, rgr, C128_TH[q]));
+                    if (t && parseCode(t)) return t;
+                }
+            }
+            return null;
+        }
+        function loadImageEl(f) {
+            return new Promise(function (res, rej) {
+                var url = URL.createObjectURL(f), img = new Image();
+                img.onload = function () { res(img); setTimeout(function () { URL.revokeObjectURL(url); }, 2000); };
+                img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Photo nahi khuli')); };
+                img.src = url;
+            });
+        }
+        async function decodeOwn(img) {
+            var W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+            var cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
+            /* [crop (0-1 beech ka hissa), max chaudai] */
+            /* Max 1600 px - kam RAM wale phone par crash na ho */
+            var views = [[1, 1400], [0.6, 1400], [1, 1600], [0.4, 1200], [1, 900]];
+            var angles = [0, 90, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75];
+            for (var a = 0; a < angles.length; a++) {
+                for (var v = 0; v < views.length; v++) {
+                    var crop = views[v][0], sw = W * crop, sh = H * crop, sx = (W - sw) / 2, sy = (H - sh) / 2;
+                    var sc = Math.min(1, views[v][1] / Math.max(sw, sh));
+                    var dw = Math.round(sw * sc), dh = Math.round(sh * sc);
+                    var rad = angles[a] * Math.PI / 180, cs = Math.abs(Math.cos(rad)), sn = Math.abs(Math.sin(rad));
+                    cv.width = Math.round(dw * cs + dh * sn); cv.height = Math.round(dw * sn + dh * cs);
+                    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+                    ctx.save(); ctx.translate(cv.width / 2, cv.height / 2); ctx.rotate(rad);
+                    ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh); ctx.restore();
+                    var t = decodeCanvasLines(ctx, cv.width, cv.height);
+                    if (t) return t;
+                }
+                await new Promise(function (r) { setTimeout(r, 0); });
+            }
+            return null;
+        }
+
         async function decodeImageFile(f) {
-            /* 1) Android Chrome ka apna barcode reader (tez) */
+            var img = null;
+            try { img = await loadImageEl(f); } catch (e) { console.warn('img', e); }
+            /* 1) Apna reader (sabse bharosemand, sab phone par) */
+            try { if (img) { var own = await decodeOwn(img); if (own) return own; } } catch (e) { console.warn('own', e); }
+            /* 2) Android Chrome ka apna barcode reader */
             try {
-                if ('BarcodeDetector' in window) {
+                if ('BarcodeDetector' in window && img) {
                     var det = new BarcodeDetector({ formats: ['code_128'] });
-                    var bmp = await createImageBitmap(f);
-                    var r = await det.detect(bmp);
+                    var r = await det.detect(img);
                     if (r && r.length) return r[0].rawValue;
                 }
             } catch (e) { console.warn('BarcodeDetector', e); }
-            /* 2) Library se (iPhone ke liye bhi) */
+            /* 3) Library se, chhoti ki hui photo par */
             try {
                 if (await ensureScannerLib()) {
                     var cfg = { verbose: false };
                     if (window.Html5QrcodeSupportedFormats) cfg.formatsToSupport = [Html5QrcodeSupportedFormats.CODE_128];
+                    var src = f;
+                    if (img) {
+                        var c = document.createElement('canvas'), k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+                        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                        var blob = await new Promise(function (r) { c.toBlob(r, 'image/jpeg', 0.92); });
+                        if (blob) src = new File([blob], 'scan.jpg', { type: 'image/jpeg' });
+                    }
                     var h = new Html5Qrcode('scanFileTmp', cfg);
-                    try { return await h.scanFile(f, false); } finally { try { h.clear(); } catch (e) {} }
+                    try { return await h.scanFile(src, false); } finally { try { h.clear(); } catch (e) {} }
                 }
             } catch (e) { console.warn('scanFile', e); }
             return null;
@@ -3542,13 +4432,16 @@
             try { text = await decodeImageFile(f); } finally { hideLoading(); }
             if (!text) {
                 beep(false);
-                alert("Photo me barcode nahi padha gaya.\nBarcode ko paas se (photo me aadha frame), seedha aur achhi roshni me lein, phir dobara camera dabayein.\nYa number type kar dein.");
+                showPhotoRetry();
                 return;
             }
+            hidePhotoRetry();
             handleScanText(text, false);
         }
 
         function handleScanText(text, fromLive) {
+            /* Dialog khula ho (confirm ka jawab baaki) to camera ka agla scan nahi lena */
+            if (uiDialogOpen()) return;
             if (scanMode === 'prod') { if (fromLive) closeScanner(); gid('prodCode').value = text; prodLookup(text); }
             else if (scanMode === 'lookup') { if (fromLive) closeScanner(); gid('lookupCode').value = text; bagLookup(text); }
             else if (scanMode === 'disp') dispScan(text, fromLive);
@@ -3631,8 +4524,11 @@
                 try { if (scanner) { scanner.clear(); } } catch (x) {}
                 scanner = null;
                 /* Live camera nahi mila (permission / phone call / dusra app camera use kar raha hai): chupchaap Photo mode */
-                setCamPhotoMode(true);
-                gid('scanStatus').textContent = 'Live camera nahi chala (' + errTxt + '). Ab "Photo se" dabayein - phone camera khulega. Agli baar se Photo mode apne aap.';
+                /* Sirf permission na mile / camera hi na ho tab hamesha ke liye Photo mode. Camera busy jaisi thodi der ki galti par nahi */
+                var permanent = IN_IFRAME || (e && (e.name === 'NotAllowedError' || e.name === 'NotFoundError' || e.name === 'SecurityError'));
+                if (permanent) setCamPhotoMode(true);
+                gid('scanStatus').textContent = 'Live camera nahi chala (' + errTxt + '). Ab "Photo se" dabayein - phone camera khulega.' +
+                    (permanent ? ' Agli baar se Photo mode apne aap.' : ' (Camera shayad dusri app me khula hai - band karke dobara try karein.)');
                 gid('scanPhotoBtn').classList.remove('hidden');
             }
         }
@@ -3666,6 +4562,21 @@
         else setTimeout(bootApp, 0);
         window.addEventListener('load', bootApp);
         window.__mainLoaded = true;
+
+        /* Photo se barcode nahi padha: popup nahi, neeche chhota banner - 1 tap me dobara photo ya number type */
+        var SCAN_INPUT = { prod: 'prodCode', lookup: 'lookupCode', disp: 'dispCode', transfer: 'trfCode' };
+        function showPhotoRetry() {
+            gid('photoRetry').classList.remove('hidden');
+            clearTimeout(showPhotoRetry._t);
+            showPhotoRetry._t = setTimeout(hidePhotoRetry, 20000);
+        }
+        function hidePhotoRetry() { gid('photoRetry').classList.add('hidden'); }
+        function photoRetryAgain() { hidePhotoRetry(); gid('photoScanInput').value = ''; gid('photoScanInput').click(); }
+        function photoRetryType() {
+            hidePhotoRetry();
+            var el = gid(SCAN_INPUT[scanMode] || 'prodCode');
+            if (el) { el.focus(); try { el.scrollIntoView({ block: 'center' }); } catch (e) {} }
+        }
 
     </script>
 </body>
